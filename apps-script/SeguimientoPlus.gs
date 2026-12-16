@@ -53,3 +53,20 @@ function bienestarCruceCompleto(matricula){
  try{const s=bienestarSeguimientoFicha(key);d.seg={ok:true,rows:s.rows.map(segPlusFix_),today:s.today,ambiguous:s.rows.length>1}}catch(e){d.seg={ok:false,error:String(e&&e.message||e)}}
  d.contacts=segPlusContacts_(key);return d;
 }
+
+// El origen determina si es necesario leer el padrón de Ingresantes.
+function bienestarCruceSelectivo(matricula,origen){
+ const key=String(matricula||'').trim(),origin=String(origen||'');
+ const a=Session.getActiveUser().getEmail(),e=Session.getEffectiveUser().getEmail();
+ if(!a||!e||a.toLowerCase()!==e.toLowerCase()||!key||key.length>100||!['ing','ret','mor','seg'].includes(origin))throw new Error('Acceso restringido o matrícula inválida.');
+ if(origin==='ing')return bienestarCruceCompleto(key);
+ const safe=fn=>{try{return {ok:true,...fn()}}catch(err){return {ok:false,error:String(err&&err.message||err)}}};
+ const ret=safe(()=>cruceRetencion_(key));
+ const mor=safe(()=>{const d=bienestarMorosos(),id=PropertiesService.getScriptProperties().getProperty('MOROSOS_ID'),sh=SpreadsheetApp.openById(id).getSheets().find(s=>segNorm_(s.getName())===segNorm_(d.month)),n=sh.getLastRow()-1;
+ const count=n>0?sh.getRange(2,1,n,1).getDisplayValues().filter(r=>String(r[0]||'').trim()===key).length:0;
+ if(count>1)return {month:d.month,year:d.year,ambiguous:true,rows:[]};
+ return {month:d.month,year:d.year,rows:d.rows.filter(r=>String(r.id).trim()===key).map(r=>({q:r.q,previous:r.previous,result:r.result,status:r.status,inactive:r.inactive,academic:r.academic,reason:r.reason,debt:r.debt,detail:r.detail}))};
+ });
+ const seg=safe(()=>{const d=bienestarSeguimientoFicha(key);return {rows:d.rows.map(segPlusFix_),today:d.today,ambiguous:d.rows.length>1}});
+ return {matricula:key,ret,mor,seg,contacts:segPlusContacts_(key),updated:new Date().toISOString()};
+}
