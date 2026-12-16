@@ -91,3 +91,7 @@ function bienestarBajaCrear(matricula,payload){
   }catch(e){if(String(ids.getDisplayValues()[0][0])===String(id)||!ids.getDisplayValues()[0].some(Boolean)){ids.clearContent();edit.setValues(before);SpreadsheetApp.flush()}throw e}
  }finally{lock.releaseLock()}
 }
+
+// Endpoints versionados: impiden que un frontend nuevo guarde con la implementación anterior.
+function bienestarBajaCrearV2(matricula,payload){return bienestarBajaCrear(matricula,payload)}
+function bienestarBajaGuardarV2(id,revision,payload){return bienestarBajaGuardar(id,revision,payload)}
