@@ -32,9 +32,9 @@ function dbeKey_(r){return dbeHash_(JSON.stringify(r.slice(0,10).map(v=>String(v
 function dbeRecords_(source,key){
  const {sh}=source,n=sh.getLastRow()-1;if(n<1)return [];
  const range=sh.getRange(2,1,n,11),values=range.getDisplayValues(),out=[];
- values.forEach((r,i)=>{if(String(r[0]||'').trim()!==key)return;
+ values.forEach((r,i)=>{const matricula=String(r[0]||'').trim();if(!matricula||(key!==null&&matricula!==key))return;
  const obs=source.header==='seguimiento dbe'?String(r[10]||''):'';
- out.push({row:i+2,token:dbeKey_(r),revision:dbeHash_(obs),name:String(r[1]||''),opened:String(r[2]||''),channel:String(r[3]||''),reason:String(r[4]||''),priority:String(r[5]||''),actions:String(r[6]||''),status:String(r[7]||''),lastContact:String(r[8]||''),documents:String(r[9]||''),history:obs,next:dbeNext_(obs)});
+ out.push({matricula,row:i+2,token:dbeKey_(r),revision:dbeHash_(obs),name:String(r[1]||''),opened:String(r[2]||''),channel:String(r[3]||''),reason:String(r[4]||''),priority:String(r[5]||''),actions:String(r[6]||''),status:String(r[7]||''),lastContact:String(r[8]||''),documents:String(r[9]||''),history:obs,next:dbeNext_(obs)});
  });
  const counts=new Map();out.forEach(r=>counts.set(r.token,(counts.get(r.token)||0)+1));out.forEach(r=>r.ambiguous=counts.get(r.token)>1);
  return out;
@@ -68,4 +68,11 @@ function bienestarGuardarLegajoDBE(matricula,token,revision,fecha,observacion){
  cell.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(history).build());SpreadsheetApp.flush();
  return {matricula:key,token:caseToken,history,next,revision:dbeHash_(history)};
  }finally{lock.releaseLock()}
+}
+
+// Listado de Casos especiales: sólo resumen; el legajo completo se abre por matrícula.
+function bienestarCasosEspeciales(){
+ const source=dbeSource_(),rows=dbeRecords_(source,null),today=Utilities.formatDate(new Date(),'America/Argentina/Cordoba','yyyy-MM-dd');
+ let writable=true,warning='';try{dbeAgenda_(source)}catch(e){writable=false;warning=String(e.message||e)}
+ return {today,writable,warning,updated:new Date().toISOString(),rows:rows.map(r=>({matricula:r.matricula,token:r.token,name:r.name,opened:r.opened,channel:r.channel,reason:r.reason,priority:r.priority,status:r.status,lastContact:r.lastContact,next:r.next,hasHistory:!!r.history,ambiguous:r.ambiguous}))};
 }
