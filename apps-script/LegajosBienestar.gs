@@ -1,7 +1,7 @@
 // LegajosBienestar.gs — acceso restringido a usuarios con permiso en la planilla.
 // Configurar LEGAJOS_DBE_ID. Sólo se modifica la columna K, nunca A:J.
 function dbeNorm_(v){return String(v==null?'':v).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')}
-function dbeHash_(v){return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(v),'UTF-8'))}
+function dbeHash_(v){return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(v),Utilities.Charset.UTF_8))}
 function dbeSource_(){
  const a=Session.getActiveUser().getEmail(),e=Session.getEffectiveUser().getEmail();
  if(!a||!e||a.toLowerCase()!==e.toLowerCase())throw new Error('Acceso restringido a usuarios autorizados.');
