@@ -1,9 +1,9 @@
 // SeguimientoPlus.gs — requiere Seguimiento.gs, Morosos.gs y Cruces.gs.
 // La fecha de próximo seguimiento se guarda en Q, sin modificar A:P.
 function segPlusDistance_(r){return r.mode===2||r.attendanceNA===true}
-function segPlusFix_(r){if(segPlusDistance_(r)){r.attendanceNA=true;r.days[0]=null;r.alerts=r.alerts.filter(a=>a!=='asistencia')}return r}
+function segPlusFix_(r){if(segPlusDistance_(r)){r.attendanceNA=true;r.days[0]=null;r.dates[0]='';r.alerts=r.alerts.filter(a=>a!=='asistencia')}return r}
 function segPlusAgenda_(sh){
- const header=sh.getRange(1,17).getDisplayValue().trim(),n=sh.getLastRow()-1;
+ const head=sh.getRange(1,17),header=head.getDisplayValue().trim(),n=sh.getLastRow()-1;if(head.getFormula())throw new Error('Q1 contiene una fórmula; no se sobrescribirá.');
  if(header&&segNorm_(header)!=='proximo seguimiento')throw new Error('La columna Q tiene otro encabezado; no se sobrescribirá.');
  if(!header&&n>0){const cells=sh.getRange(2,17,n,1);if(cells.getDisplayValues().some(r=>String(r[0]).trim())||cells.getFormulas().some(r=>r[0]))throw new Error('Q contiene datos o fórmulas; no se sobrescribirá.')}
  return !!header;
