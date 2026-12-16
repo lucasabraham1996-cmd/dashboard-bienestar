@@ -34,7 +34,7 @@ function bienestarSeguimiento(){
   const d=bienestarMorosos(),map=new Map(d.rows.map(r=>[String(r.id).trim(),r])),dupes=new Set();
   const mid=PropertiesService.getScriptProperties().getProperty('MOROSOS_ID'),ms=SpreadsheetApp.openById(mid).getSheets().find(s=>segNorm_(s.getName())===segNorm_(d.month)),seen=new Set();
   if(ms&&ms.getLastRow()>1)ms.getRange(2,1,ms.getLastRow()-1,1).getDisplayValues().forEach(r=>{let k=String(r[0]||'').trim();if(!k)return;if(seen.has(k))dupes.add(k);seen.add(k)});
-  rows.forEach(r=>{const m=map.get(r.id);r.mora=dupes.has(r.id)?{state:'duplicada'}:!m?{state:'no_figura'}:{state:m.status,q:m.q,result:m.result,inactive:m.inactive}});
+  rows.forEach(r=>{const m=map.get(r.id);r.mora=dupes.has(r.id)?{state:'duplicada'}:!m?{state:'no_figura'}:{state:m.status,q:m.q,result:m.result,inactive:m.inactive,materias:m.materias||'sin_dato'}});
   mor={ok:true,month:d.month,year:d.year};
  }catch(e){mor={ok:false,error:String(e&&e.message||e)};rows.forEach(r=>r.mora={state:'no_disponible'})}
  rows.forEach(r=>{r.duplicada=counts.get(r.id)>1;if(r.duplicada){r.alerts=[];return}if(r.active&&r.mora.state!=='regularizado'&&r.mora.q>0)r.alerts.push('mora')});
