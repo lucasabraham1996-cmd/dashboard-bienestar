@@ -64,7 +64,7 @@ function bienestarBajaGuardar(id,revision,payload){
   const history=bgHistory_(old,p,actor,now,false);
   raw[0]=bgLiteral_(p.reason);raw[1]=p.state;raw[2]=bgLiteral_(history);raw[4]=bgLiteral_(p.assigned);if(old.state!==p.state){raw[5]=bgClosed_(p.state)?actor:'';raw[6]=bgClosed_(p.state)?now:''}raw[8]=now;raw[9]=p.loaded;raw[10]=p.type;
   if(bgHash_(sh.getRange(m.row,1,1,19).getDisplayValues()[0])!==revision)throw new Error('La fila cambió durante la gestión.');
-  range.setValues([raw]);SpreadsheetApp.flush();return bgRecord_(sh.getRange(m.row,1,1,19).getDisplayValues()[0]);
+  range.setValues([raw.map(v=>typeof v==='string'&&/^[=+\-@]/.test(v)?bgLiteral_(v):v)]);SpreadsheetApp.flush();return bgRecord_(sh.getRange(m.row,1,1,19).getDisplayValues()[0]);
  }finally{lock.releaseLock()}
 }
 function bienestarBajaCrear(matricula,payload){
@@ -83,7 +83,7 @@ function bienestarBajaCrear(matricula,payload){
   try{
    edit.setValues([fields]);ids.setValues([[id,Number(key)]]);SpreadsheetApp.flush();
    const saved=bgRecord_(sh.getRange(target,1,1,19).getDisplayValues()[0]);
-   if(saved.id!==id||saved.matricula!==key||!saved.nombre||!saved.carrera||!saved.modalidad||!saved.semestre)throw new Error('No se pudo verificar el autocompletado.');
+   if(saved.id!==id||saved.matricula!==key||!saved.nombre||!saved.carrera||!saved.modalidad||!saved.semestre||bienestarNormal_(saved.nombre)!==bienestarNormal_(identity.nombre)||bienestarNormal_(saved.carrera)!==bienestarNormal_(identity.carrera)||bienestarNormal_(saved.modalidad)!==bienestarNormal_(identity.modalidad)||String(saved.semestre)!==String(identity.semestre))throw new Error('No se pudo verificar el autocompletado.');
    return saved;
   }catch(e){if(String(ids.getDisplayValues()[0][0])===id||!ids.getDisplayValues()[0].some(Boolean)){ids.clearContent();edit.setValues(before);SpreadsheetApp.flush()}throw e}
  }finally{lock.releaseLock()}
