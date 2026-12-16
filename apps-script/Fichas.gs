@@ -21,7 +21,8 @@ function bienestarDatos_(ss) {
   rows.forEach(r=>{if(r[0]) analytics.set(String(r[0]).trim(),r);});
   return {values,headers,analytics};
 }
-function bienestarListarAlumnos(f) {
+function bienestarListarAlumnos(f) {return bienestarListarAlumnos_(f,false);}
+function bienestarListarAlumnos_(f,all) {
   const ss=bienestarAcceso_(), d=bienestarDatos_(ss), norm=bienestarNormal_;
   f=f||{};const term=norm(f.query).slice(0,100), search=f.scope==='search';
   if(search&&term.length<2) return {total:0,rows:[],message:'Ingresá al menos dos caracteres.'};
@@ -45,17 +46,29 @@ function bienestarListarAlumnos(f) {
   }
   matches.sort((a,b)=>a.nombre.localeCompare(b.nombre,'es')||a.matricula.localeCompare(b.matricula));
   const offset=Math.min(matches.length,Math.max(0,Math.floor(Number(f.offset)||0))), limit=30;
-  return {total:matches.length,offset,limit,rows:matches.slice(offset,offset+limit)};
+  return {total:matches.length,offset,limit,rows:all?matches:matches.slice(offset,offset+limit)};
 }
 function bienestarFichaAlumno(matricula,id) {
-  const ss=bienestarAcceso_(),d=bienestarDatos_(ss);
+  const ss=bienestarAcceso_(),g=ss.getSheetByName('Gestiones');if(!g)throw new Error('No se encuentra Gestiones.');const headers=g.getRange(1,1,1,g.getLastColumn()).getDisplayValues()[0],n=g.getLastRow()-1;
   const key=String(matricula||'').trim(), target=String(id||'').trim();
   if(!key&&!target) throw new Error('Seleccioná una gestión.');
-  const rows=d.values.filter(r=>key?String(r[1]).trim()===key:String(r[0]).trim()===target);
-  return {headers:d.headers,rows};
+  const rows=[];if(n>0){const ids=g.getRange(2,1,n,2).getDisplayValues();ids.forEach((r,i)=>{if(key?String(r[1]).trim()===key:String(r[0]).trim()===target)rows.push(g.getRange(i+2,1,1,headers.length).getDisplayValues()[0])})}
+  return {headers,rows};
 }
 function bienestarComparativoDiario() {
   const ss=bienestarAcceso_(),sh=ss.getSheetByName('Comparativo bajas 2025-2026');
   if(!sh) throw new Error('No existe el comparativo.');
   return sh.getLastRow()>=17?sh.getRange(17,1,sh.getLastRow()-16,7).getDisplayValues():[];
+}
+
+// Retenidos: cruce en bloque, no una consulta por alumno; sin datos de contacto ni observaciones.
+function bienestarPostRetencion(f){
+ const d=bienestarListarAlumnos_({...f,scope:'filtered',state:'retained',offset:0},true),ids=new Set(d.rows.map(r=>String(r.matricula||'').trim()));
+ if(d.rows.length>5000)throw new Error('Acotá el período para consultar hasta 5.000 gestiones.');
+ let seg={ok:false,error:'Sin consulta'},mor={ok:false,error:'Sin consulta'},map=new Map(),mm=new Map();
+ try{const x=bienestarSeguimiento();seg={ok:true,today:x.today};mor=x.mor;for(const r of x.rows){if(!ids.has(r.id))continue;map.set(r.id,r.duplicada?{state:'duplicada'}:{state:'ok',active:r.active,academic:r.academic,days:r.days,dates:r.dates,attendanceNA:r.attendanceNA,alerts:r.alerts,mora:r.mora})}}
+ catch(e){seg={ok:false,error:String(e.message||e)};}
+ // Si el alumno no figura en Seguimiento, todavía puede figurar en Morosos.
+ try{const x=bienestarMorosos();mor={ok:true,month:x.month,year:x.year};for(const r of x.rows)if(ids.has(r.id))mm.set(r.id,{state:r.status,q:r.q,materias:r.materias||'sin_dato'});const sh=SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('MOROSOS_ID')).getSheets().find(s=>bienestarNormal_(s.getName())===bienestarNormal_(x.month)),seen=new Set();if(sh&&sh.getLastRow()>1)sh.getRange(2,1,sh.getLastRow()-1,1).getDisplayValues().forEach(r=>{let k=String(r[0]||'').trim();if(ids.has(k)&&seen.has(k))mm.set(k,{state:'duplicada'});seen.add(k)})}catch(e){if(!mor.ok)mor={ok:false,error:String(e.message||e)}}
+ return {total:d.total,seg,mor,rows:d.rows.map(r=>{const key=String(r.matricula||'').trim(),s=map.get(key)||{state:seg.ok?'no_figura':'no_disponible'};return {...r,post:s,mora:s.state==='ok'?s.mora:mm.get(key)||{state:mor.ok?'no_figura':'no_disponible'}}})};
 }
