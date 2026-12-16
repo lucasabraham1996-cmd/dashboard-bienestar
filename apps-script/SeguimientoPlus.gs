@@ -9,43 +9,56 @@ function segPlusAgenda_(sh){
  return !!header;
 }
 function segPlusDate_(v,zone){return segDate_(v,zone)}
-// Lectura independiente: la agenda no depende del cruce de morosos ni de la carga del padrón.
+function segAgendaRevision_(s){return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(s||'')))}
+function segAgendaParse_(display,raw,zone){
+ const text=String(display||'').trim();let m,last=null,re=/^\[SEG:PROXIMO:(\d{4}-\d{2}-\d{2}|SIN_FECHA)\]$/gm;
+ while((m=re.exec(text))!==null)last=m[1];
+ if(last!==null)return {followup:last==='SIN_FECHA'?'':segPlusDate_(last,zone),history:text,invalid:last!=='SIN_FECHA'&&!segPlusDate_(last,zone)};
+ let date=segPlusDate_(text,zone)||segPlusDate_(raw,zone);
+ return {followup:date,history:'',invalid:!!text&&!date};
+}
 function bienestarAgendaSeguimiento(){
  const {ss,sh}=segSource_(),today=Utilities.formatDate(new Date(),'America/Argentina/Cordoba','yyyy-MM-dd'),has=segPlusAgenda_(sh),n=sh.getLastRow()-1,zone=ss.getSpreadsheetTimeZone(),entries=[],counts=new Map();
  if(n>0&&has){
   const ids=sh.getRange(2,2,n,1).getDisplayValues(),active=sh.getRange(2,9,n,1).getDisplayValues(),range=sh.getRange(2,17,n,1),raw=range.getValues(),disp=range.getDisplayValues(),formulas=range.getFormulas();
   ids.forEach((r,i)=>{let id=String(r[0]||'').trim();if(id)counts.set(id,(counts.get(id)||0)+1)});
-  ids.forEach((r,i)=>{let id=String(r[0]||'').trim(),display=String(disp[i][0]||'').trim();if(!id||(!display&&!formulas[i][0]))return;
-   // Priorizar la fecha visible en la hoja para evitar desfases de zona horaria.
-   let followup=segPlusDate_(display,zone)||segPlusDate_(raw[i][0],zone),invalid=!!formulas[i][0]||!followup||counts.get(id)>1;
-   entries.push({id,followup:followup||'',invalid,active:segNorm_(active[i][0])==='si'});
+  ids.forEach((r,i)=>{let id=String(r[0]||'').trim(),display=String(disp[i][0]||'');if(!id||(!display.trim()&&!formulas[i][0]))return;
+   let v=segAgendaParse_(display,raw[i][0],zone);
+   entries.push({id,followup:v.followup,history:v.history,revision:segAgendaRevision_(display),invalid:!!formulas[i][0]||v.invalid||counts.get(id)>1,active:segNorm_(active[i][0])==='si'});
   });
  }
  return {ok:true,today,entries,updated:new Date().toISOString()};
 }
 function bienestarSeguimientoV2(){
  const d=bienestarSeguimiento();let agenda={ok:true};
- d.rows.forEach(r=>{segPlusFix_(r);r.followup='';r.followupInvalid=false});
- try{const a=bienestarAgendaSeguimiento(),map=new Map(a.entries.map(r=>[r.id,r]));d.today=a.today;d.rows.forEach(r=>{let v=map.get(r.id);if(v){r.followup=v.followup;r.followupInvalid=v.invalid||r.duplicada||v.active!==r.active}})}
+ d.rows.forEach(r=>{segPlusFix_(r);r.followup='';r.followupInvalid=false;r.followupHistory='';r.followupRevision=''});
+ try{const a=bienestarAgendaSeguimiento(),map=new Map(a.entries.map(r=>[r.id,r]));d.today=a.today;d.rows.forEach(r=>{let v=map.get(r.id);if(v){r.followup=v.followup;r.followupHistory=v.history;r.followupRevision=v.revision;r.followupInvalid=v.invalid||r.duplicada||v.active!==r.active}})}
  catch(e){agenda={ok:false,error:String(e&&e.message||e)}}
  d.agenda=agenda;return d;
 }
-function bienestarGuardarSeguimiento(matricula,date,expected){
- const key=String(matricula||'').trim(),value=String(date||'').trim(),before=String(expected||'').trim();
- if(!key||key.length>100||value&&(!/^\d{4}-\d{2}-\d{2}$/.test(value)||segDate_(value,'GMT')!==value))throw new Error('Matrícula o fecha inválida.');
+function bienestarGuardarSeguimiento(matricula,date,expected,revision,observation,completed){
+ const key=String(matricula||'').trim(),value=String(date||'').trim(),before=String(expected||'').trim(),note=String(observation||'').trim().replace(/^\s*\[SEG:/gmi,'[NOTA:'),done=completed===true;
+ if(!key||key.length>100||value&&(!/^\d{4}-\d{2}-\d{2}$/.test(value)||segDate_(value,'GMT')!==value)||note.length>5000||done&&(!note||value))throw new Error('Datos inválidos. Para registrar un contacto, ingresá una observación.');
  const lock=LockService.getScriptLock();lock.waitLock(15000);
  try{
   const {ss,sh}=segSource_(),has=segPlusAgenda_(sh),n=sh.getLastRow()-1;if(n<1)throw new Error('No hay alumnos.');
   const ids=sh.getRange(2,2,n,1).getDisplayValues(),matches=[];ids.forEach((r,i)=>{if(String(r[0]).trim()===key)matches.push(i+2)});
   if(matches.length!==1)throw new Error('Matrícula ausente o duplicada. No se modificó la hoja.');
   const row=matches[0],active=segNorm_(sh.getRange(row,9).getDisplayValue())==='si';
-  if(value&&!active)throw new Error('Sólo se programan alertas para alumnos activos.');
-  const cell=sh.getRange(row,17),zone=ss.getSpreadsheetTimeZone(),old=segPlusDate_(cell.getDisplayValue(),zone)||segPlusDate_(cell.getValue(),zone);
-  if(cell.getFormula()||String(cell.getDisplayValue()).trim()&&!old)throw new Error('Q contiene un dato no reconocido o fórmula. Revisalo en la planilla.');
-  if(old!==before)throw new Error('La fecha cambió en la planilla. Actualizá antes de guardar.');
+  if((value||done)&&!active)throw new Error('Sólo se gestionan contactos de alumnos activos.');
+  const cell=sh.getRange(row,17),zone=ss.getSpreadsheetTimeZone(),original=cell.getDisplayValue(),old=segAgendaParse_(original,cell.getValue(),zone);
+  if(cell.getFormula()||old.invalid)throw new Error('Q contiene un dato no reconocido o fórmula. Revisalo en la planilla.');
+  if(old.followup!==before||revision&&segAgendaRevision_(original)!==String(revision)||!revision&&old.history)throw new Error('El seguimiento cambió en la planilla. Actualizá antes de guardar.');
+  if(done&&!old.followup)throw new Error('No hay un contacto programado para completar.');
+  if(!done&&!note&&value===old.followup)throw new Error('No hay cambios para guardar.');
+  const email=Session.getActiveUser().getEmail(),stamp=Utilities.formatDate(new Date(),'America/Argentina/Cordoba','dd/MM/yyyy HH:mm:ss');
+  const entry='['+stamp+' | '+email+']\n[SEG:PROXIMO:'+(value||'SIN_FECHA')+']\n'+(done?'Contacto gestionado.':value?'Próximo seguimiento: '+value.split('-').reverse().join('/'):'Fecha de seguimiento quitada.')+(old.followup?'\nFecha anterior: '+old.followup.split('-').reverse().join('/'):'')+(note?'\nObservación: '+note:'');
+  const history=(old.history?old.history+'\n\n':old.followup?'Fecha original: '+old.followup.split('-').reverse().join('/')+'\n\n':'')+entry;
+  if(history.length>49000)throw new Error('La celda llegó al límite de texto; no se borrará el historial.');
+  if(String(sh.getRange(row,2).getDisplayValue()).trim()!==key||cell.getDisplayValue()!==original)throw new Error('La fila cambió. Actualizá antes de guardar.');
   if(!has)sh.getRange(1,17).setValue('Próximo seguimiento');
-  if(value)cell.setValue(Utilities.parseDate(value,zone,'yyyy-MM-dd')).setNumberFormat('dd/MM/yyyy');else cell.clearContent();
-  SpreadsheetApp.flush();return {id:key,followup:value};
+  cell.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(history).build());SpreadsheetApp.flush();
+  return {id:key,followup:value,history,revision:segAgendaRevision_(history),completed:done};
  }finally{lock.releaseLock()}
 }
 function segPlusContacts_(key){
