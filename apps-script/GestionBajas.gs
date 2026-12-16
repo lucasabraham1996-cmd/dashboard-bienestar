@@ -16,7 +16,7 @@ function bgSource_(){
  return {ss,sh,actor};
 }
 function bgRows_(sh){return sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,19).getDisplayValues():[]}
-function bgRecord_(r){return {id:String(r[0]).trim(),matricula:String(r[1]).trim(),nombre:r[2],carrera:r[3],modalidad:r[4],semestre:r[18],reason:r[5],state:r[6],observation:r[7],assigned:r[9],loaded:/^(true|verdadero|si|sí|1)$/i.test(r[14]),type:r[15],created:r[12],updated:r[13],revision:bgHash_(r)}}
+function bgRecord_(r){return {id:String(r[0]).trim(),matricula:String(r[1]).trim(),nombre:r[2],carrera:r[3],modalidad:r[4],semestre:r[18],reason:r[5],state:r[6],observation:r[7],createdBy:r[8],assigned:r[9],resolvedBy:r[10],loaded:/^(true|verdadero|si|sí|1)$/i.test(r[14]),type:r[15],created:r[12],updated:r[13],revision:bgHash_(r)}}
 function bgFind_(sh,id){let matches=[];bgRows_(sh).forEach((r,i)=>{if(String(r[0]).trim()===id)matches.push({row:i+2,r})});if(matches.length!==1)throw new Error('El ID no existe o está duplicado.');return matches[0]}
 function bgLookup_(ss,key){
  const roster=ss.getSheetByName('Alumnos 2/26'),base=ss.getSheetByName('Base autocompletado');if(!roster||!base)throw new Error('No se encuentran las bases de autocompletado.');
@@ -35,20 +35,23 @@ function bienestarBajaBuscarMatricula(matricula){
 function bienestarBajaEditarDatos(id){
  const {sh}=bgSource_(),m=bgFind_(sh,bgText_(id,100));return bgRecord_(m.r);
 }
+function bgNextId_(rows){let max=0;for(const row of rows){const id=String(row[0]||'').trim();if(!/^\d+$/.test(id))continue;const n=Number(id);if(!Number.isSafeInteger(n))throw new Error('ID numérico fuera de rango.');max=Math.max(max,n)}if(max>=Number.MAX_SAFE_INTEGER)throw new Error('No se puede generar otro ID seguro.');return max+1}
 function bgPayload_(p,old){
- p=p||{};const state=bgText_(p.state,80),reason=bgText_(p.reason,1000),assigned=bgText_(p.assigned,200),type=bgText_(p.type,30),note=bgText_(p.note,5000);
+ p=p||{};const state=bgText_(p.state,80),reason=bgText_(p.reason,1000),createdBy=bgText_(p.createdBy,200),assigned=bgText_(p.assigned,200),resolvedBy=bgClosed_(state)?bgText_(p.resolvedBy,200):'',type=bgText_(p.type,30),note=bgText_(p.note,5000);
  if(!BG_STATES.includes(state)&&state!==old?.state)throw new Error('Estado no válido.');
  if(!BG_TYPES.includes(type)&&type!==old?.type)throw new Error('Clasificación no válida.');
  if(typeof p.loaded!=='boolean')throw new Error('Indicá si la baja fue cargada.');
+ if(!old&&(!createdBy||!assigned))throw new Error('Ingresá los nombres de Creado por y Asignado a.');
+ if(bgClosed_(state)&&!resolvedBy)throw new Error('Ingresá el nombre de quien resolvió el caso.');
  if(!old&&!note)throw new Error('Ingresá una observación inicial.');
  if(old&&state!==old.state&&!note)throw new Error('Ingresá una observación al cambiar el estado.');
  if(!reason&&state==='Baja definitiva')throw new Error('Indicá el motivo de baja.');
  if(p.loaded&&state!=='Baja definitiva')throw new Error('Sólo se puede marcar baja cargada cuando el estado es Baja definitiva.');
- return {state,reason,assigned,type,note,loaded:p.loaded};
+ return {state,reason,createdBy,assigned,resolvedBy,type,note,loaded:p.loaded};
 }
 function bgHistory_(old,p,actor,now,created){
- const changes=created?['Caso creado en Dashboard','Estado: '+p.state]:[];
- if(old){for(const [k,label] of [['state','Estado'],['reason','Motivo'],['assigned','Asignado a'],['type','NI / NC'],['loaded','Baja cargada']])if(old[k]!==p[k])changes.push(label+': '+(old[k]||'—')+' → '+(p[k]||'—'))}
+ const changes=created?['Caso creado en Dashboard','Estado: '+p.state,'Creado por: '+p.createdBy,'Asignado a: '+p.assigned,...(p.resolvedBy?['Resuelto por: '+p.resolvedBy]:[])]:[];
+ if(old){for(const [k,label] of [['state','Estado'],['reason','Motivo'],['createdBy','Creado por'],['assigned','Asignado a'],['resolvedBy','Resuelto por'],['type','NI / NC'],['loaded','Baja cargada']])if(old[k]!==p[k])changes.push(label+': '+(old[k]||'—')+' → '+(p[k]||'—'))}
  if(!changes.length&&!p.note)throw new Error('No hay cambios para guardar.');
  const entry='['+Utilities.formatDate(now,'America/Argentina/Cordoba','dd/MM/yyyy HH:mm:ss')+' | '+actor+']\n'+changes.join('\n')+(p.note?(changes.length?'\n':'')+'Observación: '+p.note:'');
  const history=(old?.observation?old.observation+'\n\n':'')+entry;if(history.length>49000)throw new Error('La observación alcanzó el límite de la celda.');return history;
@@ -62,7 +65,7 @@ function bienestarBajaGuardar(id,revision,payload){
   const range=sh.getRange(m.row,6,1,11),raw=range.getValues()[0];
   if(range.getFormulas()[0].some(Boolean))throw new Error('Hay fórmulas en los campos de gestión. No se modificará la fila.');
   const history=bgHistory_(old,p,actor,now,false);
-  raw[0]=bgLiteral_(p.reason);raw[1]=p.state;raw[2]=bgLiteral_(history);raw[4]=bgLiteral_(p.assigned);if(old.state!==p.state){raw[5]=bgClosed_(p.state)?actor:'';raw[6]=bgClosed_(p.state)?now:''}raw[8]=now;raw[9]=p.loaded;raw[10]=p.type;
+  raw[0]=bgLiteral_(p.reason);raw[1]=p.state;raw[2]=bgLiteral_(history);raw[3]=bgLiteral_(p.createdBy);raw[4]=bgLiteral_(p.assigned);raw[5]=bgLiteral_(p.resolvedBy);if(old.state!==p.state){raw[6]=bgClosed_(p.state)?now:''}raw[8]=now;raw[9]=p.loaded;raw[10]=p.type;
   if(bgHash_(sh.getRange(m.row,1,1,19).getDisplayValues()[0])!==revision)throw new Error('La fila cambió durante la gestión.');
   range.setValues([raw.map(v=>typeof v==='string'&&/^[=+\-@]/.test(v)?bgLiteral_(v):v)]);SpreadsheetApp.flush();return bgRecord_(sh.getRange(m.row,1,1,19).getDisplayValues()[0]);
  }finally{lock.releaseLock()}
@@ -77,14 +80,14 @@ function bienestarBajaCrear(matricula,payload){
   if(target>sh.getMaxRows())throw new Error('No quedan filas preparadas en Gestiones. Ampliá la hoja conservando las fórmulas.');
   const full=sh.getRange(target,1,1,35),values=full.getValues()[0],formulas=full.getFormulas()[0];
   if(![2,3,4,18].every(i=>formulas[i])||values.some((v,i)=>!formulas[i]&&v!==''&&v!=null&&!(i===14&&v===false))||[0,1,5,6,7,8,9,10,11,12,13,14,15].some(i=>formulas[i]))throw new Error('La siguiente fila no está libre o no tiene las fórmulas de autocompletado. No se escribió.');
-  const id='DBE-'+Utilities.getUuid(),history=bgHistory_(null,p,actor,now,true),fields=[bgLiteral_(p.reason),p.state,bgLiteral_(history),actor,bgLiteral_(p.assigned||actor),bgClosed_(p.state)?actor:'',bgClosed_(p.state)?now:'',now,now,p.loaded,p.type];
+  const id=bgNextId_(rows),history=bgHistory_(null,p,actor,now,true),fields=[bgLiteral_(p.reason),p.state,bgLiteral_(history),bgLiteral_(p.createdBy),bgLiteral_(p.assigned),bgLiteral_(p.resolvedBy),bgClosed_(p.state)?now:'',now,now,p.loaded,p.type];
   const edit=sh.getRange(target,6,1,11),ids=sh.getRange(target,1,1,2),before=edit.getValues();
-  if(ids.getDisplayValues()[0].some(Boolean))throw new Error('La fila acaba de ocuparse.');
+  if(ids.getDisplayValues()[0].some(Boolean)||bgNextId_(bgRows_(sh))!==id)throw new Error('La hoja cambió mientras se preparaba el caso. Volvé a intentar.');
   try{
    edit.setValues([fields]);ids.setValues([[id,Number(key)]]);SpreadsheetApp.flush();
    const saved=bgRecord_(sh.getRange(target,1,1,19).getDisplayValues()[0]);
-   if(saved.id!==id||saved.matricula!==key||!saved.nombre||!saved.carrera||!saved.modalidad||!saved.semestre||bienestarNormal_(saved.nombre)!==bienestarNormal_(identity.nombre)||bienestarNormal_(saved.carrera)!==bienestarNormal_(identity.carrera)||bienestarNormal_(saved.modalidad)!==bienestarNormal_(identity.modalidad)||String(saved.semestre)!==String(identity.semestre))throw new Error('No se pudo verificar el autocompletado.');
+   if(saved.id!==String(id)||saved.matricula!==key||!saved.nombre||!saved.carrera||!saved.modalidad||!saved.semestre||bienestarNormal_(saved.nombre)!==bienestarNormal_(identity.nombre)||bienestarNormal_(saved.carrera)!==bienestarNormal_(identity.carrera)||bienestarNormal_(saved.modalidad)!==bienestarNormal_(identity.modalidad)||String(saved.semestre)!==String(identity.semestre))throw new Error('No se pudo verificar el autocompletado.');
    return saved;
-  }catch(e){if(String(ids.getDisplayValues()[0][0])===id||!ids.getDisplayValues()[0].some(Boolean)){ids.clearContent();edit.setValues(before);SpreadsheetApp.flush()}throw e}
+  }catch(e){if(String(ids.getDisplayValues()[0][0])===String(id)||!ids.getDisplayValues()[0].some(Boolean)){ids.clearContent();edit.setValues(before);SpreadsheetApp.flush()}throw e}
  }finally{lock.releaseLock()}
 }
