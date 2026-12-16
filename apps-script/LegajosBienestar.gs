@@ -28,13 +28,15 @@ function dbeDateValid_(v){
  const dt=new Date(v+'T00:00:00Z');return !isNaN(dt.getTime())&&dt.toISOString().slice(0,10)===v&&v>='2000-01-01'&&v<='2100-12-31';
 }
 function dbeNext_(s){let m,re=/^\[DBE:PROXIMO:(\d{4}-\d{2}-\d{2}|SIN_FECHA)\]$/gm,last='';while((m=re.exec(String(s||'')))!==null)last=m[1];return dbeDateValid_(last)?last:''}
+function dbePeriod_(s){let m,re=/^\[DBE:PERIODO:(\d+)\]$/gm,n=0;while((m=re.exec(String(s||'')))!==null)n=Number(m[1]);return Number.isInteger(n)&&n>=0&&n<=365?n:0}
+function dbeNextRepeat_(days){let today=Utilities.formatDate(new Date(),'America/Argentina/Cordoba','yyyy-MM-dd'),dt=new Date(today+'T12:00:00Z');dt.setUTCDate(dt.getUTCDate()+days);return dt.toISOString().slice(0,10)}
 function dbeKey_(r){return dbeHash_(JSON.stringify(r.slice(0,10).map(v=>String(v||''))))}
 function dbeRecords_(source,key){
  const {sh}=source,n=sh.getLastRow()-1;if(n<1)return [];
  const range=sh.getRange(2,1,n,11),values=range.getDisplayValues(),out=[];
  values.forEach((r,i)=>{const matricula=String(r[0]||'').trim();if(!matricula||(key!==null&&matricula!==key))return;
  const obs=source.header==='seguimiento dbe'?String(r[10]||''):'';
- out.push({matricula,row:i+2,token:dbeKey_(r),revision:dbeHash_(obs),name:String(r[1]||''),opened:String(r[2]||''),channel:String(r[3]||''),reason:String(r[4]||''),priority:String(r[5]||''),actions:String(r[6]||''),status:String(r[7]||''),lastContact:String(r[8]||''),documents:String(r[9]||''),history:obs,next:dbeNext_(obs)});
+ out.push({matricula,row:i+2,token:dbeKey_(r),revision:dbeHash_(obs),name:String(r[1]||''),opened:String(r[2]||''),channel:String(r[3]||''),reason:String(r[4]||''),priority:String(r[5]||''),actions:String(r[6]||''),status:String(r[7]||''),lastContact:String(r[8]||''),documents:String(r[9]||''),history:obs,next:dbeNext_(obs),period:dbePeriod_(obs)});
  });
  const counts=new Map();out.forEach(r=>counts.set(r.token,(counts.get(r.token)||0)+1));out.forEach(r=>r.ambiguous=counts.get(r.token)>1);
  return out;
@@ -45,8 +47,8 @@ function bienestarLegajosDBE(matricula){
  try{dbeAgenda_(source)}catch(e){writable=false;warning=String(e.message||e)}
  return {matricula:key,rows,writable,warning,today:Utilities.formatDate(new Date(),'America/Argentina/Cordoba','yyyy-MM-dd')};
 }
-function bienestarGuardarLegajoDBE(matricula,token,revision,fecha,observacion){
- const key=String(matricula||'').trim(),caseToken=String(token||''),rev=String(revision||''),next=String(fecha||'').trim(),note=String(observacion||'').trim().replace(/^\s*\[DBE:/gmi,'[NOTA:');
+function bienestarGuardarLegajoDBE(matricula,token,revision,fecha,observacion,period,completed){
+ let next=String(fecha||'').trim();const key=String(matricula||'').trim(),caseToken=String(token||''),rev=String(revision||''),done=completed===true,note=String(observacion||'').trim().replace(/^\s*\[DBE:/gmi,'[NOTA:');
  if(!key||key.length>100||!caseToken||!rev||next&&!dbeDateValid_(next)||note.length>5000)throw new Error('Datos inválidos. La observación admite hasta 5.000 caracteres.');
  const lock=LockService.getScriptLock();lock.waitLock(15000);
  try{
@@ -56,9 +58,10 @@ function bienestarGuardarLegajoDBE(matricula,token,revision,fecha,observacion){
  if(cell.getFormula())throw new Error('K contiene una fórmula. No se modificará.');
  const original=cell.getDisplayValue();
  if(dbeHash_(original)!==rev)throw new Error('Otro usuario modificó el seguimiento. Actualizá antes de guardar.');
- if(!note&&next===record.next)throw new Error('Ingresá una observación o cambiá la fecha de seguimiento.');
+ let repeat=period===undefined||period===null?record.period:Number(period);if(!Number.isInteger(repeat)||repeat<0||repeat>365)throw new Error('Periodicidad inválida (0 a 365 días).');if(done){if(!note||!record.next)throw new Error('Ingresá una observación para gestionar un contacto programado.');next=repeat?dbeNextRepeat_(repeat):''}else if(!next)repeat=0;
+ if(!note&&next===record.next&&repeat===record.period)throw new Error('Ingresá una observación o cambiá la fecha de seguimiento.');
  // Mantener siempre el historial previo, incluida la fecha anterior.
- const stamp=Utilities.formatDate(new Date(),'America/Argentina/Cordoba','dd/MM/yyyy HH:mm:ss'),entry='['+stamp+' | '+a+']\n[DBE:PROXIMO:'+(next||'SIN_FECHA')+']\nPróximo seguimiento: '+(next?next.split('-').reverse().join('/'):'Sin fecha')+(note?'\nObservación: '+note:'\nActualización de agenda.');
+ const stamp=Utilities.formatDate(new Date(),'America/Argentina/Cordoba','dd/MM/yyyy HH:mm:ss'),entry='['+stamp+' | '+a+']\n[DBE:PROXIMO:'+(next||'SIN_FECHA')+']\n[DBE:PERIODO:'+repeat+']\n'+(done?'Contacto gestionado.\n':'')+'Próximo seguimiento: '+(next?next.split('-').reverse().join('/'):'Sin fecha')+(repeat?'\nPeriodicidad: cada '+repeat+' días':'')+(note?'\nObservación: '+note:'\nActualización de agenda.');
  const history=original?original+'\n\n'+entry:entry;
  if(history.length>49000)throw new Error('La celda llegó al límite de texto. No se sobrescribirá el historial.');
  // Segunda comprobación del caso y la revisión inmediatamente antes de escribir.
@@ -66,7 +69,7 @@ function bienestarGuardarLegajoDBE(matricula,token,revision,fecha,observacion){
  if(String(now[0]).trim()!==key||dbeKey_(now)!==caseToken||dbeHash_(now[10]||'')!==rev)throw new Error('La fila cambió. Volvé a consultar el legajo.');
  if(!source.header)sh.getRange(1,11).setValue('Seguimiento DBE');
  cell.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(history).build());SpreadsheetApp.flush();
- return {matricula:key,token:caseToken,history,next,revision:dbeHash_(history)};
+ return {matricula:key,token:caseToken,history,next,period:repeat,revision:dbeHash_(history)};
  }finally{lock.releaseLock()}
 }
 
@@ -74,5 +77,7 @@ function bienestarGuardarLegajoDBE(matricula,token,revision,fecha,observacion){
 function bienestarCasosEspeciales(){
  const source=dbeSource_(),rows=dbeRecords_(source,null),today=Utilities.formatDate(new Date(),'America/Argentina/Cordoba','yyyy-MM-dd');
  let writable=true,warning='';try{dbeAgenda_(source)}catch(e){writable=false;warning=String(e.message||e)}
- return {today,writable,warning,updated:new Date().toISOString(),rows:rows.map(r=>({matricula:r.matricula,token:r.token,name:r.name,opened:r.opened,channel:r.channel,reason:r.reason,priority:r.priority,status:r.status,lastContact:r.lastContact,next:r.next,hasHistory:!!r.history,ambiguous:r.ambiguous}))};
+ return {today,writable,warning,updated:new Date().toISOString(),rows:rows.map(r=>({matricula:r.matricula,token:r.token,name:r.name,opened:r.opened,channel:r.channel,reason:r.reason,priority:r.priority,status:r.status,lastContact:r.lastContact,next:r.next,period:r.period,hasHistory:!!r.history,ambiguous:r.ambiguous}))};
 }
+
+function bienestarGestionarLegajoRecurrente(matricula,token,revision,fecha,observacion,period,completed){return bienestarGuardarLegajoDBE(matricula,token,revision,fecha,observacion,period,completed)}
