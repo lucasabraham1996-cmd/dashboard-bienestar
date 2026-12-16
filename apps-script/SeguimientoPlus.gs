@@ -93,3 +93,6 @@ function bienestarCruceSelectivo(matricula,origen){
  const seg=safe(()=>{const d=bienestarSeguimientoFicha(key);return {rows:d.rows.map(segPlusFix_),today:d.today,ambiguous:d.rows.length>1}});
  return {matricula:key,ret,mor,seg,contacts:segPlusContacts_(key),updated:new Date().toISOString()};
 }
+
+// Endpoint explícito para evitar que un servidor anterior ignore la observación.
+function bienestarGestionarSeguimiento(matricula,date,expected,revision,observation,completed){return bienestarGuardarSeguimiento(matricula,date,expected,revision,observation,completed)}
