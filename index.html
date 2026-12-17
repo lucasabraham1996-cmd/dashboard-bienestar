@@ -1064,7 +1064,7 @@ const $=x=>document.getElementById(x),N=x=>Number(x).toLocaleString('es-AR'),P=x
 let data=null,allMonths=[],rows=[],busy=false,monthRestore=null;
 const dims=['career','mode','sem'],labels=[C,M,null],sum=(a,i)=>a.reduce((s,r)=>s+(+r[i]||0),0);
 function options(id,arr,def){let el=$(id),old=el.value;el.innerHTML=arr.map(([v,t])=>'<option value="'+esc(v)+'">'+esc(t)+'</option>').join('');el.value=arr.some(r=>String(r[0])===old)?old:String(def)}
-function load(){if(busy)return;busy=true;dbConnection('ret','loading');if(!window.google?.script?.run){fail('Abrí la aplicación desde la URL /exec de Apps Script para consultar datos.');return}google.script.run.withSuccessHandler(accept).withFailureHandler(fail).getDashboard()}
+function load(background=false){if(busy)return;busy=true;dbConnection('ret','loading');if(!window.google?.script?.run){fail('Abrí la aplicación desde la URL /exec de Apps Script para consultar datos.');return}google.script.run.withSuccessHandler(d=>{if(background&&!refreshSafe('ret')){busy=false;refreshDeferred('ret');return}accept(d);refreshMark('ret')}).withFailureHandler(fail).getDashboard()}
 function fail(e){busy=false;$('error').textContent=e?.message||String(e);dbConnection('ret','error',e?.message||String(e))}
 function accept(d){busy=false;if(!d||!Array.isArray(d.roster)||!Array.isArray(d.cases)){fail('Formato de datos inesperado');return}data=d;$('error').textContent='';allMonths=[...new Set(d.cases.map(r=>r[0]).filter(x=>/^20\d\d-\d\d$/.test(x)))].sort();if(!allMonths.length)allMonths=['2026-08','2026-12'];let months=allMonths.map(v=>[v,mn(v)]);options('from',months,allMonths.includes('2026-08')?'2026-08':allMonths[0]);options('to',months,allMonths.at(-1));options('career',[['all','Todas'],...C.map((v,i)=>[i,v])],'all');options('mode',[['all','Todas'],...M.map((v,i)=>[i,v])],'all');let ss=[...new Set([...d.roster.map(r=>+r[2]),...d.cases.map(r=>+r[3])])].sort((a,b)=>a-b);options('sem',[['all','Todos'],...ss.map(v=>[v,S(v)])],'all');options('reason',[['all','Todos'],...R.map((v,i)=>[i,v])],'all');if(bgKeepFilters){for(const [k,v] of Object.entries(bgKeepFilters))if([...$(k).options].some(o=>o.value===v))$(k).value=v;bgKeepFilters=null}dbConnection('ret','ok');render()}
 function current(){let f=$('from').value,t=$('to').value,sel=dims.map(id=>$(id).value),reason=$('reason').value,match=(r,o)=>sel.every((v,i)=>v==='all'||+v===+r[i+o]),inBase=f>='2026-08'&&t<='2027-02'&&f<=t;let base=data.roster.filter(r=>match(r,0)),cases=data.cases.filter(r=>r[0]>=f&&r[0]<=t&&match(r,1)&&(reason==='all'||+reason===+r[5]));return{base,cases,loss:cases.filter(r=>+r[4]===0),inBase}}
@@ -1241,7 +1241,7 @@ function ingCareerIndex(v){let n=ingNorm(v),i=ING_CODES.findIndex(x=>ingNorm(x)=
 function ingMode(v){let x=String(v||'').trim().toUpperCase(),m=x.match(/(?:[.\-/\s])([PSD])$/);return m?({P:0,S:1,D:2})[m[1]]:x==='P'||x==='PRESENCIAL'?0:x==='S'||x==='SEMIPRESENCIAL'?1:x==='D'||x==='DISTANCIA'?2:3}
 function ingSetOptions(){options('ingCareer',[['all','Todas'],...C.map((c,i)=>[i,c])],'all');options('ingMode',[['all','Todas'],...M.map((m,i)=>[i,m])],'all');options('ingStage',ING_STAGES.map(s=>[s[0],s[1]]),'nuevo')}
 function ingError(v){ingLastError=v||'';$('ingMessage').hidden=!ingLastError;$('ingMessage').textContent=ingLastError}
-function ingLoad(force=false){if(ingBusy||ingSaving||ingDragging||$('ingDialog').open)return;if(!force&&ingRows)return;ingBusy=true;dbConnection('ing','loading');ingError('');if(!window.google?.script?.run||typeof google.script.run.bienestarIngresantes2027!=='function'){ingBusy=false;dbConnection('ing','error','Falta activar la conexión de Ingresantes en Apps Script.');ingError('Para activar este módulo, agregá Ingresantes.gs y la propiedad INGRESANTES_2027_ID en Apps Script.');ingRender();return}google.script.run.withSuccessHandler(d=>{ingBusy=false;if(!d||!Array.isArray(d.rows)){dbConnection('ing','error','Respuesta de datos inválida.');ingError('Formato de datos inesperado.');ingRender();return}ingRows=d.rows;dbConnection('ing','ok');ingRender()}).withFailureHandler(e=>{ingBusy=false;dbConnection('ing','error',e?.message||'No se pudo consultar la planilla.');ingError(e?.message||'No se pudo consultar la planilla.');ingRender()}).bienestarIngresantes2027()}
+function ingLoad(force=false,background=false){if(ingBusy||ingSaving||ingDragging||$('ingDialog').open)return;if(!force&&ingRows)return;ingBusy=true;dbConnection('ing','loading');ingError('');if(!window.google?.script?.run||typeof google.script.run.bienestarIngresantes2027!=='function'){ingBusy=false;dbConnection('ing','error','Falta activar la conexión de Ingresantes en Apps Script.');ingError('Para activar este módulo, agregá Ingresantes.gs y la propiedad INGRESANTES_2027_ID en Apps Script.');ingRender();return}google.script.run.withSuccessHandler(d=>{ingBusy=false;if(background&&!refreshSafe('ing')){refreshDeferred('ing');return}if(!d||!Array.isArray(d.rows)){dbConnection('ing','error','Respuesta de datos inválida.');ingError('Formato de datos inesperado.');ingRender();return}ingRows=d.rows;refreshMark('ing');dbConnection('ing','ok');ingRender()}).withFailureHandler(e=>{ingBusy=false;dbConnection('ing','error',e?.message||'No se pudo consultar la planilla.');ingError(e?.message||'No se pudo consultar la planilla.');if(!background||refreshSafe('ing'))ingRender()}).bienestarIngresantes2027()}
 function ingFiltered(){let stage=$('ingStageFilter').value,q=ingNorm($('ingSearch').value),c=$('ingCareer').value,m=$('ingMode').value,a=$('ingFrom').value,b=$('ingTo').value;return (ingRows||[]).filter(r=>(stage==='all'||r.estado===stage)&&(c==='all'||ingCareerIndex(r.carrera)===+c)&&(m==='all'||ingMode(r.modalidad)===+m)&&(!a||(r.fecha&&r.fecha>=a))&&(!b||(r.fecha&&r.fecha<=b))&&(!q||ingNorm(r.nombre).includes(q)||ingNorm(r.id).includes(q)))}
 function ingCard(r){let ci=ingCareerIndex(r.carrera),mi=ingMode(r.modalidad);return '<button type="button" class="ing-card" draggable="'+(!r.duplicada)+'" data-ing-id="'+esc(r.id)+'" data-watermark="'+esc(ING_CODES[ci])+'" style="--accent:'+COL[ci]+'"><span class="ing-code">#'+esc(r.id)+'</span><b>'+esc(r.nombre)+'</b><span class="ing-career">'+esc(C[ci])+'</span><span class="ing-detail">'+esc(M[mi])+' · '+esc(r.fechaTexto||r.fecha||'Sin fecha')+'</span>'+(r.duplicada?'<span class="ing-detail">Matrícula duplicada · revisar</span>':r.obs?'<span class="ing-detail">● Observaciones registradas</span>':'')+'</button>'}
 function ingRenderBoard(rows){
@@ -1257,7 +1257,7 @@ $('ingStats').innerHTML='<section class="glass"><h2>Evolución por carrera</h2><
 function ingRender(){if(!ingPage)return;$('ingTitle').textContent=ingPage==='board'?'Seguimiento de ingresantes 2027':'Estadísticas de ingresantes 2027';const board=ingPage==='board';$('ingStatisticsFold').hidden=board;$('ingList').hidden=board;$('ingBoardPanel').hidden=!board;$('ingContent').querySelector(':scope > .report-tools').hidden=board;let rows=ingFiltered(),n=s=>rows.filter(r=>r.estado===s).length;let cards=[['Ingresantes',rows.length,'#55bdf2'],['Nuevos',n('nuevo'),'#a8b8ce'],['Contactados',n('contactado'),'#55bdf2'],['Respondieron',n('respuesta'),'#b89aff'],['Problemas',n('problema'),'#ffb763'],['Recontacto',n('recontacto'),'#f8d46b'],['No iniciarán',n('no_inicia'),'#ff718e'],['Confirmaron inicio',n('confirmado'),'#68dfb4']];$('ingSummary').innerHTML=ingRows?cards.map(([l,v,c])=>'<section class="glass kpi watermark-card" data-watermark="'+esc(l)+'" style="--accent:'+c+'"><small>'+esc(l)+'</small><b>'+N(v)+'</b></section>').join(''):'';if(!ingRows){$('ingStats').innerHTML='';$('ingBoard').innerHTML='<div class="glass">'+crossSpinner('Consultando ingresantes…')+'</div>';$('ingList').innerHTML='<p class="muted">Consultando ingresantes…</p>';return}if(board){ingRenderBoard(rows);let tools=$('ingContent').querySelector(':scope > .report-tools');tools.hidden=false;$('ingExcel').hidden=true;$('ingPdf').hidden=true}else{$('ingExcel').hidden=false;$('ingPdf').hidden=false;ingRenderList(rows);if($('ingStatisticsFold').open)ingRenderStats(rows)}}
 let ingListOffset=0;
 function ingRenderList(rows){let sorted=[...rows].sort((a,b)=>String(a.nombre).localeCompare(String(b.nombre),'es')),size=40;ingListOffset=Math.max(0,Math.min(ingListOffset,Math.max(0,Math.ceil(sorted.length/size)-1)*size));let page=sorted.slice(ingListOffset,ingListOffset+size);$('ingList').innerHTML='<div class="sectionhead"><div><h2>Listado de ingresantes</h2><small>'+N(sorted.length)+' matrículas · tocá una fila para consultar o gestionar</small></div></div><table class="report-table compact-student-table ing-list-table"><thead><tr><th>Alumno / matrícula</th><th>Carrera / modalidad</th><th>Ingreso</th><th>Etapa</th><th>Ficha</th></tr></thead><tbody>'+page.map(r=>{let ci=ingCareerIndex(r.carrera),stage=ING_STAGES.find(s=>s[0]===r.estado)||['','Sin etapa','#a8b8ce'];return '<tr><td><b>'+esc(r.nombre)+'</b>'+segMatriculaHTML(r.id)+'</td><td><b style="color:'+COL[ci]+'">'+esc(C[ci])+'</b><small>'+esc(M[ingMode(r.modalidad)])+'</small></td><td>'+esc(r.fechaTexto||r.fecha||'—')+'</td><td><span class="compact-stage" style="--stage:'+stage[2]+'">'+esc(stage[1])+'</span></td><td><button type="button" class="secondary compact-open" data-ing-id="'+esc(r.id)+'" title="Abrir ficha">↗</button></td></tr>'}).join('')+'</tbody></table>'+(!page.length?'<p class="empty">Sin coincidencias.</p>':'')+'<div class="student-page"><button class="secondary" data-ing-list-step="-1" '+(!ingListOffset?'disabled':'')+'>←</button><span>'+N(sorted.length?ingListOffset+1:0)+'–'+N(Math.min(ingListOffset+size,sorted.length))+' de '+N(sorted.length)+'</span><button class="secondary" data-ing-list-step="1" '+(ingListOffset+size>=sorted.length?'disabled':'')+'>→</button></div>'}
-function ingOpenPage(page){showSection('ing');ingListOffset=0;ingPage=page;if(page!=='board')$('ingStatisticsFold').open=true;document.body.classList.toggle('ing-board-view',page==='board');$('retentionContent').hidden=true;$('ingContent').hidden=false;$('retentionNav').open=false;$('ingNav').open=true;document.querySelectorAll('[data-ing-page]').forEach(b=>b.classList.toggle('active',b.dataset.ingPage===page));ingRender();ingLoad()}
+function ingOpenPage(page){showSection('ing');ingListOffset=0;ingPage=page;if(page!=='board')$('ingStatisticsFold').open=true;document.body.classList.toggle('ing-board-view',page==='board');$('retentionContent').hidden=true;$('ingContent').hidden=false;$('retentionNav').open=false;$('ingNav').open=true;document.querySelectorAll('[data-ing-page]').forEach(b=>b.classList.toggle('active',b.dataset.ingPage===page));ingRender();refreshOnEntry('ing')}
 function ingClosePage(){showSection('ret');ingPage=null;document.body.classList.remove('ing-board-view');$('retentionContent').hidden=false;$('ingContent').hidden=true;$('ingNav').open=false;$('retentionNav').open=true;document.querySelectorAll('[data-ing-page]').forEach(b=>b.classList.remove('active'))}
 function ingOpenCard(id,stage){if(ingSaving)return;let found=(ingRows||[]).filter(r=>r.id===id);if(found.length!==1||found[0].duplicada){ingError('Matrícula duplicada. Revisala en Sheets antes de moverla.');return}ingSelected=found[0];$('ingDialogTitle').textContent=ingSelected.nombre+' · '+ingSelected.id;$('ingDialogSubtitle').textContent=C[ingCareerIndex(ingSelected.carrera)]+' · '+M[ingMode(ingSelected.modalidad)];$('ingStage').value=stage||ingSelected.estado;$('ingNote').value='';$('ingHistory').textContent=ingSelected.obs||'Sin observaciones registradas.';$('ingSaveError').textContent='';$('ingDialog').showModal();cruceLoad('ing',ingSelected.id)}
 function ingCloseCard(){if(!ingSaving){$('ingDialog').close();ingSelected=null;$('ingHistory').textContent='';$('ingNote').value=''}}
@@ -1272,7 +1272,7 @@ $('ingBoard').addEventListener('dragend',()=>{ingDragging=false;document.querySe
 for(let k of ['ingCareer','ingMode','ingFrom','ingTo','ingSearch','ingStageFilter'])$(k).addEventListener(k==='ingSearch'?'input':'change',()=>{ingLimits={};ingListOffset=0;ingRender()});
 $('ingReset').onclick=()=>{ingListOffset=0;$('ingStageFilter').value='all';$('ingCareer').value='all';$('ingMode').value='all';for(let k of ['ingFrom','ingTo','ingSearch'])$(k).value='';ingLimits={};ingRender()};$('ingRefresh').onclick=()=>ingLoad(true);
 function ingExport(kind){if(!ingRows)return;ingRenderStats(ingFiltered());let sections=ingReport.filter(s=>s.rows.length),meta='Ingresantes 2027 | '+($('ingFrom').value||'Desde el inicio')+' a '+($('ingTo').value||'última matrícula')+' | '+$('ingCareer').selectedOptions[0].text+' | '+$('ingMode').selectedOptions[0].text+' | '+new Date().toLocaleString('es-AR'),title='Ingresantes 2027 - Informe agregado',name='Cervantes_Ingresantes_2027_'+new Date().toISOString().slice(0,10);try{if(kind==='xlsx')downloadBlob(buildWorkbook(sections,meta,title),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',name+'.xlsx');else downloadBlob(makePDF(sections,meta,title),'application/pdf',name+'.pdf')}catch(e){ingError('No se pudo exportar: '+e.message)}}
-$('ingExcel').onclick=()=>ingExport('xlsx');$('ingPdf').onclick=()=>ingExport('pdf');ingSetOptions();setInterval(()=>{if(!document.hidden&&ingPage&&!$('ingContent').hidden)ingLoad(true)},60000);
+$('ingExcel').onclick=()=>ingExport('xlsx');$('ingPdf').onclick=()=>ingExport('pdf');ingSetOptions();
 
 
 function showSection(key){
@@ -1287,7 +1287,7 @@ function showSection(key){
     $('ingNav').open=false;$('retentionNav').open=false;
     document.querySelectorAll('#moduleNav [data-ing-page],#moduleNav [data-module],#moduleNav [data-mor-page]').forEach(b=>{b.classList.remove('active');b.setAttribute('aria-current','false')});
   }
-  sidebarSelect(key);sidebarClose();if(key==='ret'){studentFilterKey='';if(data)render();else load()}if(key==='home')homeCheckConnections();
+  sidebarSelect(key);sidebarClose();if(key==='ret'){studentFilterKey='';if(data)render();refreshOnEntry('ret')}if(key==='home')homeCheckConnections();else{clearTimeout(homeQueueTimer);homeQueueTimer=null;homeQueueActive=false;homeQueue=[]}
   window.scrollTo({top:0,behavior:'instant'});
 }
 $('homeNav').onclick=()=>showSection('home');
@@ -1320,7 +1320,7 @@ function morPending(r){return r.status!=='regularizado'&&r.q!=null&&r.q>0}
 function morMatch(r,page){return page==='overview'||page==='all'?true:page==='pendiente'?morPending(r):page==='inactivo'?r.inactive:page==='activo'?!r.inactive:r.status===page}
 function morMessage(v){$('morMessage').textContent=v||'';$('morMessage').hidden=!v}
 function morOptions(){options('morCareer',[['all','Todas'],...C.map((x,i)=>[i,x])],'all');options('morMode',[['all','Todas'],...M.map((x,i)=>[i,x])],'all');let qs=morQuotaLevels();options('morQuota',[['all','Todas'],...qs.map(q=>[q,q+' cuota'+(q===1?'':'s')]),['none','Sin dato de cuotas']],'all')}
-function morLoad(force=false){if(morBusy||(!force&&morData))return;morBusy=true;dbConnection('mor','loading');morMessage('');if(!window.google?.script?.run||typeof google.script.run.bienestarMorosos!=='function'){morBusy=false;dbConnection('mor','error','Conexión no configurada');morMessage('Para activar Morosos, agregá Morosos.gs y MOROSOS_ID en Apps Script.');morRender();return}google.script.run.withSuccessHandler(d=>{morBusy=false;if(!d||!Array.isArray(d.rows)||!d.month){dbConnection('mor','error','Respuesta inválida');morMessage('Formato de datos inesperado.');morRender();return}morData=d;morOptions();dbConnection('mor','ok');morMessage(d.duplicates?'Atención: '+N(d.duplicates)+' filas con matrícula duplicada se excluyeron del recuento.':'');morRender()}).withFailureHandler(e=>{morBusy=false;dbConnection('mor','error',e?.message||'Error de consulta');morMessage((e?.message||'No se pudo consultar el padrón.')+(morData?' Se muestran datos de la última lectura.':''));morRender()}).bienestarMorosos()}
+function morLoad(force=false,background=false){if(morBusy||(!force&&morData))return;morBusy=true;dbConnection('mor','loading');morMessage('');if(!window.google?.script?.run||typeof google.script.run.bienestarMorosos!=='function'){morBusy=false;dbConnection('mor','error','Conexión no configurada');morMessage('Para activar Morosos, agregá Morosos.gs y MOROSOS_ID en Apps Script.');morRender();return}google.script.run.withSuccessHandler(d=>{morBusy=false;if(background&&!refreshSafe('mor')){refreshDeferred('mor');return}if(!d||!Array.isArray(d.rows)||!d.month){dbConnection('mor','error','Respuesta inválida');morMessage('Formato de datos inesperado.');morRender();return}morData=d;refreshMark('mor');morOptions();dbConnection('mor','ok');morMessage(d.duplicates?'Atención: '+N(d.duplicates)+' filas con matrícula duplicada se excluyeron del recuento.':'');morRender()}).withFailureHandler(e=>{morBusy=false;dbConnection('mor','error',e?.message||'Error de consulta');morMessage((e?.message||'No se pudo consultar el padrón.')+(morData?' Se muestran datos de la última lectura.':''));if(!background||refreshSafe('mor'))morRender()}).bienestarMorosos()}
 const MATTER_LABEL={si:'Regularizó materias',no:'No regularizó materias',no_figura:'No figura en el padrón de moras actual',sin_dato:'Sin dato de regularización',duplicada:'Matrícula duplicada: revisar',no_disponible:'Cruce de moras no disponible'};
 function academicMatter(r){return Object.hasOwn(MATTER_LABEL,r?.materias)?r.materias:'sin_dato'}
 function segMatter(r){let m=r?.mora||{};return ['no_figura','regularizado'].includes(m.state)?'no_figura':['duplicada','no_disponible'].includes(m.state)?m.state:academicMatter(m)}
@@ -1365,7 +1365,7 @@ return morQuotaCards(rows)+'<section class="glass"><h2>¿Regularizó cuotas? del
 function morQuotaOutcome(r){return ({regularizado:'Sí · ya no figura',parcial:'Parcialmente',sin_cambios:'No · sin cambios',revisar:'Sin dato / revisar'})[r.status]||'Sin dato / revisar'}
 function morListView(rows){let head=['Matrícula','Alumno','Carrera','Modalidad','Cuotas adeudadas','Cuotas anteriores','¿Regularizó cuotas?','Estado','Motivo','Deuda sin punitorios','Regularizó materias'],items=rows.map(r=>({r,cells:[r.id,r.name,C[r.c],M[r.m],r.q==null?'—':r.q,r.previous==null?'—':r.previous,morQuotaOutcome(r),(r.inactive?'Inactivo':'Activo'),r.reason||'—',r.debt==null?'—':r.debt,MATTER_LABEL[academicMatter(r)]]})),key='mor:list';items=sortTableItems(key,items,head);morOffset=Math.max(0,Math.min(morOffset,Math.max(0,Math.ceil(items.length/50)-1)*50));let page=items.slice(morOffset,morOffset+50);return '<section class="glass"><div class="sectionhead"><div><h2>Listado · '+esc(MOR_STATES[morPage]||'Completo')+'</h2><small>'+N(items.length)+' alumnos · clic en el encabezado para ordenar o en una fila para consultar la ficha</small></div><button class="secondary" data-mor-page="all">Listado completo</button></div><div class="scroll"><table class="report-table"><thead>'+sortableHead(head,key)+'</thead><tbody>'+page.map(({r,cells})=>'<tr class="career-row" data-mor-id="'+esc(r.id)+'" tabindex="0" role="button" style="--accent:'+COL[r.c]+'">'+cells.map((v,i)=>'<td '+(i===1?'class="career-name" data-watermark="'+esc(C[r.c])+'"':i===2?'class="career-cell" style="--career-color:'+COL[r.c]+'"':'')+'>'+(i===10?matterIcon(academicMatter(r)):i===9?esc(morMoney(r.debt)):i===6?statusGlyph(({regularizado:'✓',parcial:'◐',sin_cambios:'×',revisar:'?'})[r.status]||'?',v,MOR_COL[r.status]):i===7?statusGlyph(r.inactive?'×':'✓',v,r.inactive?'#ff829b':'#68dfb4'):esc(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+(items.length?'':'<div class="empty">Sin alumnos para estos filtros.</div>')+'</div><div class="student-page"><button class="secondary" data-mor-step="-1" '+(morOffset===0?'disabled':'')+'>← Anterior</button><span>'+N(items.length?morOffset+1:0)+'–'+N(Math.min(morOffset+50,items.length))+' de '+N(items.length)+'</span><button class="secondary" data-mor-step="1" '+(morOffset+50>=items.length?'disabled':'')+'>Siguiente →</button></div></section>'}
 function morRender(){if(!morPage)return;morRenderFilters();$('morTitle').textContent='Morosos · '+MOR_STATES[morPage];$('morPeriod').textContent=morData?morData.month+' '+morData.year+' · padrón del mes actual':'Padrón del mes actual';document.querySelectorAll('#morNav [data-mor-page]').forEach(b=>b.classList.toggle('active',b.dataset.morPage===morPage));if(!morData){$('morSummary').innerHTML='';$('morStats').innerHTML='';$('morList').innerHTML='';return}let base=morFiltered(),rows=base.filter(r=>morMatch(r,morPage)),k=morCounts(base);$('morSummary').innerHTML=[['all','Padrón',k.all],['pendiente','Con deuda',k.pendiente],['regularizado','Al día / regularizados',k.regularizado],['sin_cambios','Sin cambios',k.sin_cambios],['parcial','Regularización parcial',k.parcial],['activo','Activos',k.activo],['inactivo','Inactivos',k.inactivo],...(k.revisar?[['revisar','Revisar',k.revisar]]:[])].map(([id,l,n])=>'<button class="glass kpi watermark-card mor-kpi '+(morPage===id?'selected':'')+'" aria-pressed="'+(morPage===id)+'" data-mor-page="'+id+'" data-watermark="'+esc(l)+'" style="--accent:'+MOR_COL[id]+'">'+(morPage===id?'<i class="mor-selected-mark" aria-hidden="true">✓</i>':'')+'<small>'+esc(l)+'</small><b>'+N(n)+'</b></button>').join('');$('morStats').innerHTML='<div class="mor-extra"><div class="glass"><small>Alumnos con deuda · selección</small><b>'+N(morCounts(rows).pendiente)+'</b></div><div class="glass"><small>Deuda informada sin punitorios · selección</small><b>'+morMoney(morDebt(rows))+'</b></div><div class="glass"><small>% regularizados · selección</small><b>'+P(rows.length?morCounts(rows).regularizado/rows.length:0)+'</b></div></div>'+morMatterCards()+morStatView(rows);$('morList').innerHTML=morListView(rows)}
-function morOpen(page){if(!MOR_STATES[page])return;let was=morPage;showSection('mor');ingPage=null;document.body.classList.remove('ing-board-view');$('ingNav').open=false;$('retentionNav').open=false;$('morNav').open=true;morPage=page;morOffset=0;morRender();if(!was)morLoad(true)}
+function morOpen(page){if(!MOR_STATES[page])return;let was=morPage;showSection('mor');ingPage=null;document.body.classList.remove('ing-board-view');$('ingNav').open=false;$('retentionNav').open=false;$('morNav').open=true;morPage=page;morOffset=0;morRender();if(!was)refreshOnEntry('mor')}
 
 function detailOrb(label,value,color,icon,sub=''){return '<div class="detail-glass-orb" style="--orb:'+color+'"><span class="detail-orb-icon">'+icon+'</span><small>'+esc(label)+'</small><b>'+esc(value??'—')+'</b>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</div>'}
 function morDebtBox(r){return '<div class="mor-debt-amount">'+SEG_ALERT_ICONS.mora+'<div><small>Deuda informada sin punitorios</small><strong>'+esc(r.debt==null?'Sin monto informado':morMoney(r.debt))+'</strong></div></div>'}
@@ -1379,7 +1379,7 @@ $('morList').addEventListener('keydown',e=>{let r=e.target.closest('[data-mor-id
 $('morClose').onclick=()=>$('morDialog').close();$('morRefresh').onclick=()=>morLoad(true);
 for(let k of ['morCareer','morMode','morQuota','morAcademic','morMatters','morSearch'])$(k).addEventListener(k==='morSearch'?'input':'change',()=>{morOffset=0;morRender()});
 $('morReset').onclick=()=>{for(let k of ['morCareer','morMode','morQuota','morAcademic','morMatters'])$(k).value='all';$('morSearch').value='';morPage='all';morOffset=0;morRender()};
-$('morExcel').onclick=()=>morExport('xlsx');$('morPdf').onclick=()=>morExport('pdf');morOptions();setInterval(()=>{if(!document.hidden&&morPage&&!$('morDialog').open)morLoad(true)},60000);
+$('morExcel').onclick=()=>morExport('xlsx');$('morPdf').onclick=()=>morExport('pdf');morOptions();
 
 
 const crossTickets={ret:0,ing:0,mor:0,seg:0,special:0},crossNames={ret:'Retención',ing:'Ingresantes 2027',mor:'Morosos',seg:'Seguimiento'},crossColors={ret:'#75cfff',ing:'#68dfb4',mor:'#ff668b',seg:'#f8d46b'};
@@ -1567,8 +1567,10 @@ function segNormalizeResponse(d,legacy,why){
  });
  return d;
 }
-function segLoad(){
+let segBackgroundRead=false;
+function segLoad(background=false){
  if(segBusy||segSaving)return;
+ segBackgroundRead=background===true;
  segBusy=true;let ticket=++segTicket,timer=null,attempt=0,firstError='';dbConnection('seg','loading');segMsg('');
  if(!segData)segRender();
  const current=()=>ticket===segTicket;
@@ -1588,7 +1590,7 @@ function segLoad(){
    const run=google.script.run.withSuccessHandler(raw=>{
     if(!valid())return;clearTimeout(timer);
     let d;try{d=segNormalizeResponse(raw,legacy,firstError)}catch(e){error(e);return}
-    segBusy=false;segData=d;
+    segBusy=false;if(!refreshSafe('seg')){refreshDeferred('seg');return}segData=d;refreshMark('seg');
     try{
      segOptions();dbConnection('seg','ok',legacy?'Padrón recuperado; agenda sin conexión.':'Lectura válida del padrón.');
      segMsg([!d.mor.ok?'Cruce de moras no disponible: '+d.mor.error:'',d.duplicates?d.duplicates+' matrículas duplicadas: no se generan alertas hasta revisar.':'',!d.agenda.ok?'Agenda no disponible: '+d.agenda.error:'','Las fechas corresponden al padrón disponible. Se cuentan días corridos; no se descuenta receso académico.'].filter(Boolean).join(' · '));
@@ -1614,9 +1616,9 @@ function segRefreshAgenda(ticket){
  if(!d||!current())return;
  if(!window.google?.script?.run||typeof google.script.run.bienestarAgendaSeguimiento!=='function'){notify();return}
  let completed=false;
- const fail=e=>{if(completed||!current())return;completed=true;clearTimeout(timer);if(!d.agenda?.ok){d.agenda={ok:false,error:e?.message||String(e||'No se pudo consultar la agenda.')};if(segPage)segRender()}homeSegState(d);notify()};
+ const fail=e=>{if(completed||!current())return;completed=true;clearTimeout(timer);if(!d.agenda?.ok){if(!refreshSafe('seg')){refreshDeferred('seg');return}d.agenda={ok:false,error:e?.message||String(e||'No se pudo consultar la agenda.')};if(segPage)segRender()}homeSegState(d);notify()};
  const timer=setTimeout(()=>fail('La consulta de agenda no respondió.'),25000);
- try{google.script.run.withSuccessHandler(a=>{if(completed||!current())return;try{segApplyAgenda(d,a)}catch(e){fail(e);return}completed=true;clearTimeout(timer);homeSegState(d);if(segPage){
+ try{google.script.run.withSuccessHandler(a=>{if(completed||!current())return;if(!refreshSafe('seg')){completed=true;clearTimeout(timer);refreshDeferred('seg');return}try{segApplyAgenda(d,a)}catch(e){fail(e);return}completed=true;clearTimeout(timer);homeSegState(d);if(segPage){
  const messages=[!d.mor?.ok?'Cruce de moras no disponible: '+(d.mor?.error||'Sin respuesta'):'',d.duplicates?d.duplicates+' matrículas duplicadas: revisar.':'','Las fechas corresponden al padrón disponible. Se cuentan días corridos.'].filter(Boolean);
  segMsg(messages.join(' · '));segRender();notify()
  }}).withFailureHandler(fail).bienestarAgendaSeguimiento()}catch(e){fail(e)}
@@ -1652,7 +1654,7 @@ function segRender(){if(!segPage)return;$('segTitle').textContent='Seguimiento d
  const cell=(r,v,i)=>{if(i===1)return '<b>'+esc(r.last+', '+r.first)+'</b>'+segMatriculaHTML(r.id);if(i===0)return '<b style="color:'+COL[r.career]+'">'+esc(C[r.career])+'</b><small>'+esc(M[r.mode])+' · '+esc(r.sem)+'° semestre</small>';if(i===22)return matterIcon(segMatter(r));if(i===23)return recurrenceIcon(r.followupPeriod);if(i===21)return segCompactAgenda(r);if(i===99)return r.followup?'<span class="'+(segDue(r)?'seg-late':'')+'">'+esc(segDateText(r.followup))+'</span>':r.followupInvalid?'Revisar Q':'—';if(i===20)return r.alerts.length?segCompactAlerts(r):(r.active?'Sin alerta detectada':'No aplica');if(i>=17&&i<=19){let k=['asistencia','teams','autog'][i-17];return v==null?(i===17&&r.attendanceNA?'Distancia':'Sin dato'):'<span class="'+(r.alerts.includes(k)?'seg-late':'')+'">'+N(v)+' d</span>'}if(i===16)return '<span class="'+(segDebt(r)?'seg-late':'')+'">'+esc(v)+'</span>';if(i===8)return statusGlyph(r.active?'✓':r.academic==='inactivo'?'×':'?',v,r.active?'#68dfb4':r.academic==='inactivo'?'#ff829b':'#f8d46b');return esc(v||'—')};
  $('segTable').innerHTML='<div class="scroll seg-scroll '+(segPage==='alerts'?'seg-compact':'')+'"><table class="report-table compact-student-table"><thead><tr>'+visible.map(i=>[i===1?'Alumno / matrícula':i===0?'Carrera / semestre':segHeaders[i],i]).map(([v,i])=>'<th aria-sort="'+(idx===i?(dir===1?'ascending':'descending'):'none')+'"><button class="seg-sort" data-seg-sort="'+i+'" title="Ordenar por '+esc(v)+'">'+tableHeadIcon(v)+esc(v)+' '+(idx===i?(dir===1?'↑':'↓'):'↕')+'</button></th>').join('')+'</tr></thead><tbody>'+page.map(r=>'<tr data-seg-row="'+r.row+'" tabindex="0" role="button" style="--accent:'+COL[r.career]+'">'+visible.map(i=>'<td class="'+(i===0?'seg-career':i===12||i===13||i===10?'seg-wrap':'')+'">'+cell(r,segValues(r)[i],i)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+(!rows.length?'<div class="empty">No hay alumnos para los filtros elegidos.</div>':'')+'</div><div class="student-page"><button class="secondary" data-seg-step="-1" '+(!segOffset?'disabled':'')+'>← Anterior</button><span>'+N(rows.length?segOffset+1:0)+'–'+N(Math.min(segOffset+50,rows.length))+' de '+N(rows.length)+'</span><button class="secondary" data-seg-step="1" '+(segOffset+50>=rows.length?'disabled':'')+'>Siguiente →</button></div>';
 }
-function segOpen(page){let was=segPage;showSection('seg');ingPage=null;document.body.classList.remove('ing-board-view');$('ingNav').open=false;$('retentionNav').open=false;$('segNav').open=true;segPage=page==='all'?'all':'alerts';segOffset=0;$('segAlert').value=page==='due'?'due':'all';$('segAcademic').value='all';$('segAgendaFilter').value=['future','managed'].includes(page)?page:'all';$('segMora').value='all';segRender();if(!was){segNotifyOnLoad=true;if(segData?.agenda?.ok&&segData.today===wkToday()&&Date.now()-new Date(segData.updated||0).getTime()<60000){segNotifyOnLoad=false;segNotifyDue()}else segLoad()}}
+function segOpen(page){let was=segPage;showSection('seg');ingPage=null;document.body.classList.remove('ing-board-view');$('ingNav').open=false;$('retentionNav').open=false;$('segNav').open=true;segPage=page==='all'?'all':'alerts';segOffset=0;$('segAlert').value=page==='due'?'due':'all';$('segAcademic').value='all';$('segAgendaFilter').value=['future','managed'].includes(page)?page:'all';$('segMora').value='all';segRender();if(!was){segNotifyOnLoad=true;if(segData?.agenda?.ok&&segData.today===wkToday()&&refreshFresh('seg')){segNotifyOnLoad=false;segNotifyDue()}else refreshOnEntry('seg')}}
 
 function segDue(r){return !!(segData?.agenda?.ok&&r.active&&!r.duplicada&&!r.followupInvalid&&r.followup&&r.followup<=segData.today)}
 function segHistoryText(s){return String(s||'').replace(/^\[SEG:(?:PROXIMO:(?:\d{4}-\d{2}-\d{2}|SIN_FECHA)|PERIODO:\d+)\]\s*\n?/gm,'').trim()}
@@ -1723,7 +1725,7 @@ function segSaveDate(button,clear,completed=false){
  if(repeat===null){info.textContent='Ingresá entre 0 y 365 días.';return}if(completed&&!note){info.textContent='Ingresá una observación del contacto.';return}
  if(!clear&&!completed&&!value){info.textContent='Elegí una fecha.';return}
  if(!window.google?.script?.run||typeof google.script.run.bienestarGestionarSeguimientoRecurrente!=='function'){info.textContent='Actualizá SeguimientoPlus.gs para conservar el historial.';return}
- if(segBusy){info.textContent='El padrón se está actualizando. Volvé a guardar cuando termine la lectura.';return}
+ if(segBusy){if(segBackgroundRead){++segTicket;segBusy=false;refreshDeferred('seg')}else{info.textContent='El padrón se está actualizando. Tu texto se conserva; volvé a guardar cuando termine la lectura.';return}}
  segSaving=true;++segTicket;wrap.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=true);info.textContent='Guardando en Google Sheets…';
  const fail=e=>{segSaving=false;wrap.querySelectorAll('button,input,textarea,select').forEach(x=>x.disabled=false);info.textContent=e?.message||'No se pudo guardar.'};
  google.script.run.withSuccessHandler(d=>{segSaving=false;if(!d||d.id!==row.id||typeof d.history!=='string'){fail({message:'Respuesta inesperada. Actualizá el padrón.'});return}
@@ -1739,7 +1741,7 @@ $('segTable').addEventListener('keydown',e=>{let r=e.target.closest('[data-seg-r
 $('segClose').onclick=()=>$('segDialog').close();$('segRefresh').onclick=segLoad;
 for(let k of ['segCareer','segMode','segSem','segAcademic','segAlert','segMora','segMatters','segSearch','segColumn','segValue','segAgendaFilter'])$(k).addEventListener(['segSearch','segValue'].includes(k)?'input':'change',()=>{if(k==='segAlert'){let v=$(k).value;if(['none','missing'].includes(v))segPage='all';else if(v!=='all'){segPage='alerts';if($('segAcademic').value==='inactivo')$('segAcademic').value='all'}segSummaryExpanded=['asistencia','teams','autog','mora','multiple','missing'].includes(v)}if(k==='segAcademic'&&$(k).value==='inactivo'){segPage='all';$('segAlert').value='all';$('segAgendaFilter').value='all'}if(k==='segAgendaFilter'&&['future','managed'].includes($(k).value)){segPage='alerts';$('segAlert').value='all'}if(k==='segAgendaFilter'&&$(k).value==='due'){segPage='alerts';$('segAlert').value='due';if($('segAcademic').value==='inactivo')$('segAcademic').value='all'}else if(k==='segAgendaFilter'&&$('segAlert').value==='due')$('segAlert').value='all';segOffset=0;segRender()});
 $('segReset').onclick=()=>{segSummaryExpanded=false;for(let k of ['segCareer','segMode','segSem','segAcademic','segAlert','segMora','segMatters','segColumn','segAgendaFilter'])$(k).value='all';$('segSearch').value='';$('segValue').value='';segOffset=0;segRender()};
-segOptions();setInterval(()=>{if(!document.hidden&&segPage&&!$('segDialog').open&&!segSaving&&!document.activeElement?.closest('[data-seg-agenda]')&&!$('segTable').querySelector('.seg-manage-editor'))segLoad()},60000);
+segOptions();
 
 
 const dbeSlots={ret:{},ing:{},mor:{},seg:{},special:{}};
@@ -1804,7 +1806,7 @@ let specialNotifyOnLoad=false,specialView='all',specialData=null,specialBusy=fal
 const specialHeaders=['Alumno / matrícula','Estado','Motivo principal','Prioridad','Apertura','Último contacto','Próximo seguimiento','Historial','Acción'];
 const spNorm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 function specialDue(r){return !!(!/^cerrado\b/i.test(String(r.status||'').trim())&&r.next&&r.next<=specialData?.today)}
-function specialOpen(page='all'){let entering=$('specialContent').hidden;showSection('special');if(entering){specialNotifyOnLoad=true;specialToastDismissed=false;}ingPage=null;document.body.classList.remove('ing-board-view');$('ingNav').open=false;$('retentionNav').open=false;specialOffset=0;specialView=page;$('specialState').value='all';$('specialAgenda').value=['due','future'].includes(page)?page:'all';specialRender();specialLoad()}
+function specialOpen(page='all'){let entering=$('specialContent').hidden;showSection('special');if(entering){specialNotifyOnLoad=true;specialToastDismissed=false;}ingPage=null;document.body.classList.remove('ing-board-view');$('ingNav').open=false;$('retentionNav').open=false;specialOffset=0;specialView=page;$('specialState').value='all';$('specialAgenda').value=['due','future'].includes(page)?page:'all';specialRender();refreshOnEntry('special')}
 function specialDueCounts(){let due=(specialData?.rows||[]).filter(specialDue),today=due.filter(r=>r.next===specialData.today).length;return {total:due.length,today,overdue:due.length-today}}
 function specialToastHTML(c){return '<div class="seg-toast-main"><div class="seg-bell-icon">'+SEG_BELL+'</div><div class="seg-toast-copy"><small>AGENDA · CASOS ESPECIALES</small><strong>'+N(c.total)+' '+(c.total===1?'contacto pendiente':'contactos pendientes')+'</strong><span>'+N(c.today)+' para hoy · '+N(c.overdue)+' vencidos</span></div><button type="button" class="seg-toast-dismiss" data-special-toast-close aria-label="Cerrar aviso">×</button></div><button type="button" class="seg-due-action" data-special-due>Ver contactos pendientes →</button>'}
 let specialToastDismissed=false;
@@ -1814,12 +1816,12 @@ function specialRenderDue(notify=false){const c=specialDueCounts(),banner=$('spe
 function specialConn(state,reason=''){homeDbState('special',state,reason);let el=$('dbSpecial');el.dataset.state=state;el.title=reason;el.querySelector('.db-state').textContent=({ok:'Base conectada',loading:'Verificando conexión',error:'Base sin conexión',pending:'Sin verificar'})[state];el.querySelector('.db-time').textContent=state==='ok'?'Última lectura '+new Date().toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Cordoba'}):reason||'Google Sheets'}
 function specialMessage(msg){$('specialNotice').textContent=msg||'';$('specialNotice').hidden=!msg}
 function specialOptions(){for(const [id,field] of [['specialState','status'],['specialPriority','priority']]){let prev=$(id).value,vals=[...new Set((specialData?.rows||[]).map(r=>r[field]||'Sin dato'))].sort((a,b)=>a.localeCompare(b,'es'));options(id,[['all','Todos'],...vals.map(v=>[v,v])],vals.includes(prev)?prev:'all')}}
-function specialLoad(){
+function specialLoad(background=false){
  if(specialBusy)return;specialBusy=true;let ticket=++specialTicket;specialConn('loading');specialMessage('');if(!specialData)$('specialTable').innerHTML=crossSpinner('Consultando casos de Bienestar…');
  const fail=msg=>{if(ticket!==specialTicket)return;specialBusy=false;specialConn('error',msg);specialMessage(msg+(specialData?' · Se muestran datos anteriores.':''));if(!specialData)$('specialTable').innerHTML='<p class="muted">Sin datos disponibles.</p>'};
  if(!window.google?.script?.run||typeof google.script.run.bienestarCasosEspeciales!=='function'){fail('Actualizá LegajosBienestar.gs en Apps Script para habilitar el listado.');return}
  let timer=setTimeout(()=>{if(ticket===specialTicket&&specialBusy){fail('La consulta no respondió. Volvé a actualizar.');++specialTicket}},45000);
- google.script.run.withSuccessHandler(d=>{clearTimeout(timer);if(ticket!==specialTicket)return;specialBusy=false;if(!d||!Array.isArray(d.rows)||!d.today){fail('Respuesta inválida.');return}specialData=d;specialOptions();specialConn('ok');specialMessage(!d.writable?d.warning||'Edición no disponible.':'');specialRender();if(specialNotifyOnLoad&&!$('specialContent').hidden){specialNotifyOnLoad=false;specialRenderDue(true)}}).withFailureHandler(e=>{clearTimeout(timer);fail(e?.message||'No se pudo consultar la base.')}).bienestarCasosEspeciales();
+ google.script.run.withSuccessHandler(d=>{clearTimeout(timer);if(ticket!==specialTicket)return;specialBusy=false;if(background&&!refreshSafe('special')){refreshDeferred('special');return}if(!d||!Array.isArray(d.rows)||!d.today){fail('Respuesta inválida.');return}specialData=d;refreshMark('special');specialOptions();specialConn('ok');specialMessage(!d.writable?d.warning||'Edición no disponible.':'');specialRender();if(specialNotifyOnLoad&&!$('specialContent').hidden){specialNotifyOnLoad=false;specialRenderDue(true)}}).withFailureHandler(e=>{clearTimeout(timer);fail(e?.message||'No se pudo consultar la base.')}).bienestarCasosEspeciales();
 }
 function specialRows(){let s=spNorm($('specialSearch').value),st=$('specialState').value,p=$('specialPriority').value,a=$('specialAgenda').value;return (specialData?.rows||[]).filter(r=>(!s||spNorm(r.matricula+' '+r.name+' '+r.reason).includes(s))&&(specialView==='open'?/^abierto/i.test(String(r.status).trim()):specialView==='closed'?/^cerrado/i.test(String(r.status).trim()):true)&&(st==='all'||(r.status||'Sin dato')===st)&&(p==='all'||(r.priority||'Sin dato')===p)&&(a==='all'||(a==='due'?specialDue(r):a==='future'?r.next&&r.next>specialData.today:!r.next)))}
 function specialSortDate(v){let s=String(v||''),m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})(?:\s|$)/);return m?(m[3].length===2?'20'+m[3]:m[3])+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'):s}
@@ -1869,12 +1871,64 @@ function homeCheckReports(){
  if(!window.google?.script?.run||typeof google.script.run.bienestarInformeSemanal!=='function'){fail('Generador de informes no disponible en Apps Script');return}
  try{google.script.run.withSuccessHandler(d=>{if(ticket!==homeReportTicket)return;clearTimeout(timer);homeReportBusy=false;homeReportState(d)}).withFailureHandler(fail).bienestarInformeSemanal(wkToday())}catch(e){fail(e)}
 }
-let homeReportLastCheck=0,homeReportWait=null;
-function homeCheckConnections(){
- if(!document.body.classList.contains('home-view')||document.hidden)return;
- load();ingLoad(true);morLoad(true);segLoad();specialLoad();recLoad();if(Date.now()-homeReportLastCheck>300000&&!homeReportBusy){clearTimeout(homeReportWait);let check=()=>{if(!document.body.classList.contains('home-view')||document.hidden)return;if(busy||ingBusy||morBusy||segBusy||specialBusy||recBusy){homeReportWait=setTimeout(check,1000);return}homeReportLastCheck=Date.now();homeCheckReports()};homeReportWait=setTimeout(check,500)}
+// Central refresh scheduler: one visible module, at most one home preload at a time.
+const REFRESH_MS=180000;
+const refreshLast=Object.create(null),refreshAttempt=Object.create(null);
+let homeQueue=[],homeQueueTimer=null,homeQueueActive=false,refreshInteraction=0;
+const refreshKeys=['ret','ing','mor','seg','special','rec'];
+function refreshMark(key){refreshLast[key]=Date.now();refreshAttempt[key]=Date.now()}
+function refreshDeferred(key){
+ refreshLast[key]=0;refreshAttempt[key]=Date.now();
+ // Keep the last successful connection indicator rather than marking an interrupted redraw as an error.
+ const has=({ret:()=>!!data,ing:()=>!!ingRows,mor:()=>!!morData,seg:()=>!!segData,special:()=>!!specialData,rec:()=>!!recData})[key]?.();
+ if(has){if(['ret','ing','mor','seg'].includes(key))dbConnection(key,'ok','Se conserva la última lectura mientras editás.');else homeDbState(key,'ok','Se conserva la última lectura mientras editás.')}
 }
-
+function editingNow(){
+ if(document.querySelector('dialog[open]'))return true;
+ if(ingSaving||ingDragging||segSaving||bgBusy||Object.values(dbeSlots).some(slot=>slot.saving))return true;
+ const active=document.activeElement;
+ if(active?.matches('input:not([type=button]):not([type=submit]),textarea,select,[contenteditable=true]')&&active.getClientRects().length)return true;
+ for(const editor of document.querySelectorAll('.seg-manage-editor,[data-seg-agenda]')) {
+   if(!editor.getClientRects().length)continue;
+   if(editor.matches('.seg-manage-editor'))return true;
+   if([...editor.querySelectorAll('input,textarea,select')].some(el=>el.tagName==='SELECT'?[...el.options].some(o=>o.selected!==o.defaultSelected):el.type==='checkbox'?el.checked!==el.defaultChecked:el.value!==el.defaultValue))return true;
+ }
+ return Date.now()-refreshInteraction<12000;
+}
+function refreshSafe(key){return document.body.dataset.section!==key||!editingNow()}
+function refreshBusy(key){return ({ret:busy,ing:ingBusy,mor:morBusy,seg:segBusy,special:specialBusy,rec:recBusy})[key]}
+function refreshFresh(key){return Date.now()-(refreshLast[key]||0)<REFRESH_MS}
+function requestRefresh(key){if(refreshBusy(key)||!refreshSafe(key)||document.hidden)return;refreshAttempt[key]=Date.now();switch(key){case 'ret': dailyRows=null;dailyError='';niData=null;niError='';if(!timeDailyBusy){timeDaily=null;timeDailyError=''}studentFilterKey='';load(true);break;case 'ing':ingLoad(true,true);break;case 'mor':morLoad(true,true);break;case 'seg':segLoad(true);break;case 'special':specialLoad(true);break;case 'rec':recLoad(true);break}}
+function refreshOnEntry(key){if(!refreshFresh(key)&&!refreshBusy(key)){refreshAttempt[key]=Date.now();switch(key){case 'ing':ingLoad(true,true);break;case 'mor':morLoad(true,true);break;case 'seg':segLoad(true);break;case 'special':specialLoad(true);break;case 'rec':recLoad(true);break;case 'ret':load(true);break}}}
+function homeReportIndicator(){
+ if(weeklyData)return;
+ if(!window.google?.script?.run||typeof google.script.run.bienestarInformeSemanal!=='function'){homeDbState('weekly','error','Generador no disponible');return}
+ const states=['ret','ing','mor'].map(k=>$('homeDb-'+k)?.dataset.state);
+ if(states.every(x=>x==='ok'))homeDbState('weekly','ok','Las bases respondieron; el informe se genera y verifica al abrir.');
+ else if(states.includes('error'))homeDbState('weekly','error','Alguna base no respondió; se verifica al abrir el informe.');
+ else homeDbState('weekly','loading','Se verifica al abrir el informe.');
+}
+function homeCheckConnections(){
+ if(!document.body.classList.contains('home-view')||document.hidden||homeQueueActive)return;
+ homeQueue=refreshKeys.filter(k=>!refreshFresh(k));homeQueueActive=true;
+ const step=()=>{
+   if(!document.body.classList.contains('home-view')||document.hidden){homeQueueActive=false;homeQueueTimer=null;return}
+   homeReportIndicator();
+   if(refreshKeys.some(refreshBusy)){homeQueueTimer=setTimeout(step,1200);return}
+   const key=homeQueue.shift();if(!key){homeQueueActive=false;homeQueueTimer=null;return}
+   if(!refreshFresh(key))requestRefresh(key);homeQueueTimer=setTimeout(step,1200);
+ };
+ homeQueueTimer=setTimeout(step,700);
+}
+document.addEventListener('input',()=>{refreshInteraction=Date.now()},true);
+document.addEventListener('change',()=>{refreshInteraction=Date.now()},true);
+function refreshTick(){
+ if(document.hidden)return;
+ const key=document.body.dataset.section;
+ if(key==='home'){homeCheckConnections();return}
+ if(!refreshKeys.includes(key)||editingNow()||refreshBusy(key)||refreshFresh(key)||Date.now()-(refreshAttempt[key]||0)<30000)return;
+ requestRefresh(key)
+}
 const sidebarFamilies={ing:'ingNav',ret:'retentionNav',rec:'recNav',mor:'morNav',seg:'segNav',special:'specialNav'};
 function sidebarSelect(key){
  document.body.dataset.section=key;
@@ -1953,13 +2007,13 @@ function recOptions(){
 }
 function recFiltered(rows=recData?.rows||[],view=recPage){let q=ingNorm($('recSearch').value),sub=ingNorm($('recSubject').value),match=(id,val)=>$(id).value==='all'||$(id).value===String(val);return rows.filter(r=>(view==='done'?r.remat==='si':r.remat!=='si')&&match('recCareer',r.career)&&match('recMode',r.mode)&&match('recState',r.state)&&match('recDivision',r.lastDivision)&&match('recType',r.matricula)&&match('recDebt',r.debt)&&(!q||ingNorm(r.id+' '+r.name).includes(q))&&(!sub||ingNorm(r.subjects).includes(sub)))}
 function recSorted(rows){let {key,dir}=recSort;return [...rows].sort((a,b)=>dir*String(a[key]??'').localeCompare(String(b[key]??''),'es',{numeric:true,sensitivity:'base'})||a.name.localeCompare(b.name,'es'))}
-function recLoad(){
+function recLoad(background=false){
  if(recBusy)return;recBusy=true;homeDbState('rec','loading');if(recPage&&!recData)$('recList').innerHTML=crossSpinner('Consultando padrón de Recupero…');
  const fail=e=>{recBusy=false;homeDbState('rec','error',e?.message||String(e));recMessage((e?.message||String(e))+(recData?' · Se conserva la última lectura.':''));if(!recData)$('recList').innerHTML='<div class="empty">Base no disponible.</div>'};
  if(!window.google?.script?.run||typeof google.script.run.bienestarRecupero!=='function'){fail('Activá Recupero.gs en Apps Script.');return}
- google.script.run.withSuccessHandler(d=>{if(!d||!Array.isArray(d.rows)||!Array.isArray(d.headers)){fail('Respuesta inválida');return}recBusy=false;d.rows.forEach(r=>{r.career=recCareerIndex(r.division);r.mode=ingMode(r.division)});recData=d;recOptions();homeDbState('rec','ok');recMessage(d.duplicates?'Hay '+d.duplicates+' matrículas duplicadas: se muestran todas las filas.':'');recRender()}).withFailureHandler(fail).bienestarRecupero()
+ google.script.run.withSuccessHandler(d=>{if(!d||!Array.isArray(d.rows)||!Array.isArray(d.headers)){fail('Respuesta inválida');return}recBusy=false;if(background&&!refreshSafe('rec')){refreshDeferred('rec');return}d.rows.forEach(r=>{r.career=recCareerIndex(r.division);r.mode=ingMode(r.division)});recData=d;refreshMark('rec');recOptions();homeDbState('rec','ok');recMessage(d.duplicates?'Hay '+d.duplicates+' matrículas duplicadas: se muestran todas las filas.':'');recRender()}).withFailureHandler(fail).bienestarRecupero()
 }
-function recOpen(page){showSection('rec');ingPage=null;document.body.classList.remove('ing-board-view');recPage=page==='done'?'done':'pending';recOffset=0;recRender();recLoad()}
+function recOpen(page){showSection('rec');ingPage=null;document.body.classList.remove('ing-board-view');recPage=page==='done'?'done':'pending';recOffset=0;recRender();refreshOnEntry('rec')}
 function recRender(){
  if(!recPage||!recData)return;let all=recData.rows,done=all.filter(r=>r.remat==='si').length,rows=recSorted(recFiltered()),size=50;recOffset=Math.max(0,Math.min(recOffset,Math.max(0,Math.ceil(rows.length/size)-1)*size));let page=rows.slice(recOffset,recOffset+size);
  $('recTitle').textContent='Recupero · '+(recPage==='done'?'Rematriculados':'Pendientes');$('recListTitle').textContent=recPage==='done'?'Listado de rematriculados':'Listado de pendientes';$('recPendingCount').textContent=N(all.length-done);$('recDoneCount').textContent=N(done);$('recPeriod').textContent='Hoja 1 · última lectura '+new Date(recData.updated).toLocaleString('es-AR');$('recInfo').textContent=N(rows.length)+' registros filtrados de '+N(all.length)+' · clic en encabezados para ordenar';
@@ -1978,7 +2032,7 @@ function initRecupero(){
  $('recRefresh').onclick=recLoad;$('recClose').onclick=()=>$('recDialog').close();
  document.addEventListener('click',e=>{let p=e.target.closest('[data-rec-page]');if(p){recOpen(p.dataset.recPage);return}let s=e.target.closest('[data-rec-sort]');if(s){let key=s.dataset.recSort;recSort={key,dir:recSort.key===key?-recSort.dir:1};recOffset=0;recRender();return}let step=e.target.closest('[data-rec-step]');if(step){recOffset+=50*Number(step.dataset.recStep);recRender();return}let row=e.target.closest('[data-rec-row]');if(row)recDetail(row.dataset.recRow)});
  document.addEventListener('keydown',e=>{if(e.target.matches('tr[data-rec-row]')&&['Enter',' '].includes(e.key)){e.preventDefault();recDetail(e.target.dataset.recRow)}});
- setInterval(()=>{if(recPage&&!document.hidden&&!$('recDialog').open)recLoad()},60000)
+ 
 }
 function listExport(mod,button){
  let names={rec:'Recupero',ret:'Retención',ing:'Ingresantes 2027',mor:'Morosos',seg:'Seguimiento',special:'Casos especiales'},title=names[mod],sections=[],args={},rows=[],stage,view='';
@@ -2013,5 +2067,5 @@ function initCompactModules(){
  $('retStatisticsFold').addEventListener('toggle',()=>{if($('retStatisticsFold').open&&data)render()});
 }
 
-initCompactModules();initPostRet();initSegOrder();initBajasGestion();initRecupero();$('specialToast').addEventListener('click',e=>{if(e.target.closest('[data-special-toast-close]')){e.preventDefault();e.stopPropagation();specialToastDismissed=true;specialNotifyOnLoad=false;$('specialToast').hidden=true}});showSection('home');setInterval(homeCheckConnections,120000);setInterval(()=>{if(!document.hidden&&!$('retentionContent').hidden){dailyRows=null;dailyError='';niData=null;niError='';if(!timeDailyBusy){timeDaily=null;timeDailyError=''}load();if($('students').open&&$('studentScope').value==='filtered')studentFilterKey='';}},60000);
+initCompactModules();initPostRet();initSegOrder();initBajasGestion();initRecupero();$('specialToast').addEventListener('click',e=>{if(e.target.closest('[data-special-toast-close]')){e.preventDefault();e.stopPropagation();specialToastDismissed=true;specialNotifyOnLoad=false;$('specialToast').hidden=true}});showSection('home');setInterval(refreshTick,15000);
 </script></body></html>
