@@ -21,7 +21,7 @@ function beMorGestionContext_(month) {
   const mats=headers.map((h,i)=>/^(matr|mat|matricula|matricula alumno|matricula del alumno|n matricula|numero de matricula)$/.test(h)?i+1:0).filter(Boolean);
   const states=headers.map((h,i)=>h==='estado de gestion'?i+1:0).filter(Boolean);
   if(mats.length!==1||states.length!==1)throw new Error('La pestaña debe tener exactamente una columna Matr y una columna Estado de gestión.');
-  return {sheet,matCol:mats[0],stateCol:states[0],last:sheet.getLastRow()};
+  return {spreadsheetId:id,sheet,matCol:mats[0],stateCol:states[0],last:sheet.getLastRow()};
 }
 function beMorGestionRead_(ctx) {
   if(ctx.last<2)return [];
@@ -47,10 +47,46 @@ function bienestarMorasEstadosGestion(month) {
   }
   return {ok:true,month:ctx.sheet.getName(),rows:Array.from(map.values())};
 }
-/** Lee las opciones reales de validación de la celda, incluida una lista desde un rango. */
-function beMorGestionOpciones_(cell) {
+/** Consulta las tablas nativas: sus desplegables no aparecen en Range.getDataValidation(). */
+function beMorGestionTablas_(ctx) {
+  const fields='sheets(properties(sheetId),tables(range,columnProperties(columnIndex,columnName,columnType,dataValidationRule)))';
+  let meta;
+  if(typeof Sheets!=='undefined' && Sheets.Spreadsheets) {
+    try{meta=Sheets.Spreadsheets.get(ctx.spreadsheetId,{fields,includeGridData:false});}
+    catch(e){/* Intentar la API REST si el servicio avanzado no está disponible. */}
+  }
+  if(!meta) {
+    try{
+      const url='https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(ctx.spreadsheetId)+'?fields='+encodeURIComponent(fields)+'&includeGridData=false';
+      const response=UrlFetchApp.fetch(url,{headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},muteHttpExceptions:true});
+      if(response.getResponseCode()!==200)throw new Error('Sheets API HTTP '+response.getResponseCode());
+      meta=JSON.parse(response.getContentText());
+    }catch(e){
+      throw new Error('No se pudo leer el desplegable de la tabla. En Apps Script, agregá Google Sheets API en Servicios (+), guardá y actualizá la implementación. Si el error continúa, revisá los permisos de la cuenta.');
+    }
+  }
+  const sheet=(meta.sheets||[]).find(s=>s.properties&&Number(s.properties.sheetId||0)===Number(ctx.sheet.getSheetId()));
+  if(!sheet)throw new Error('Sheets API no devolvió la pestaña del padrón.');
+  return sheet.tables||[];
+}
+function beMorGestionOpcionesTabla_(ctx,row) {
+  const col=ctx.stateCol-1,rowIndex=row-1;
+  for(const table of beMorGestionTablas_(ctx)){
+    const range=table.range||{},startRow=range.startRowIndex||0,startCol=range.startColumnIndex||0;
+    if(rowIndex<=startRow||rowIndex>=range.endRowIndex||col<startCol||col>=range.endColumnIndex)continue;
+    const column=(table.columnProperties||[]).find(c=>Number(c.columnIndex||0)===col-startCol&&beMorGestionNorm_(c.columnName)==='estado de gestion');
+    if(!column||column.columnType!=='DROPDOWN')continue;
+    const condition=column.dataValidationRule&&column.dataValidationRule.condition;
+    if(!condition||condition.type!=='ONE_OF_LIST')continue;
+    const values=(condition.values||[]).map(v=>v.userEnteredValue);
+    return {configured:true,options:Array.from(new Set(values.map(v=>String(v==null?'':v)).filter(v=>v!==''))),source:'table'};
+  }
+  return {configured:false,options:[]};
+}
+/** Lee opciones de una validación de celda o una columna desplegable de tabla nativa. */
+function beMorGestionOpciones_(cell,ctx,row) {
   const rule=cell.getDataValidation();
-  if(!rule)return {configured:false,options:[]};
+  if(!rule)return beMorGestionOpcionesTabla_(ctx,row);
   const type=rule.getCriteriaType();
   const args=rule.getCriteriaValues();
   const criteria=SpreadsheetApp.DataValidationCriteria;
@@ -64,7 +100,7 @@ function beMorGestionOpciones_(cell) {
 function bienestarMoraEstadoGestion(month,matricula) {
   const ctx=beMorGestionContext_(month),r=beMorGestionUnique_(ctx,matricula);
   const cell=ctx.sheet.getRange(r.row,ctx.stateCol);
-  const dropdown=beMorGestionOpciones_(cell);
+  const dropdown=beMorGestionOpciones_(cell,ctx,r.row);
   return {ok:true,id:r.id,state:r.state,writable:!r.formula&&cell.canEdit(),month:ctx.sheet.getName(),dropdown};
 }
 /** Actualiza una sola celda (Estado de gestión, no Estado académico). */
@@ -81,13 +117,13 @@ function bienestarGuardarMoraEstadoGestion(month,matricula,expected,value) {
     if(cell.getFormula())throw new Error('La celda contiene una fórmula y no se puede reemplazar desde la app.');
     const current=cell.getDisplayValue();
     if(current!==expected)return {ok:false,conflict:true,state:current,message:'La hoja cambió desde la última lectura. Revisá el estado actual antes de guardar.'};
-    const dropdown=beMorGestionOpciones_(cell);
+    const dropdown=beMorGestionOpciones_(cell,ctx,r.row);
     if(!dropdown.configured || (value!==''&&!dropdown.options.includes(value)))return {ok:false,invalidOption:true,state:current,dropdown,message:'Las opciones del Sheet cambiaron. Recargá la ficha y seleccioná una opción vigente.'};
     if(value!==current){
       if(value==='')cell.clearContent();
       else cell.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(value).build());
       SpreadsheetApp.flush();
     }
-    return {ok:true,id:r.id,state:cell.getDisplayValue(),month:ctx.sheet.getName(),writable:true,dropdown:beMorGestionOpciones_(cell)};
+    return {ok:true,id:r.id,state:cell.getDisplayValue(),month:ctx.sheet.getName(),writable:true,dropdown};
   }finally{lock.releaseLock();}
 }
