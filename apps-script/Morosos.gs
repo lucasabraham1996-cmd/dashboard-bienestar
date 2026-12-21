@@ -12,7 +12,7 @@ function morRecord_(raw,disp,contactCol){
   let division=String(disp[15]||''),d=morDivision_(division),result=String(disp[21]||'').trim(),r=morNorm_(result),q=morNumber_(raw[4]),status=r==='regularizado (no figura)'?'regularizado':r==='regularizacion parcial'?'parcial':r==='sin cambios'?'sin_cambios':'revisar';
   // No inferir pagos por ausencia de una celda. El resultado de comparación es la fuente.
   let inactive=morNorm_(disp[12])==='inactivo',debt=morNumber_(raw[18]),previous=morNumber_(raw[22]),reduced=morNumber_(raw[23]);
-  return {contactado:contactCol>=0?morNorm_(disp[contactCol])==='contactado':null,id:String(disp[0]).trim(),name:[disp[1],disp[2]].filter(Boolean).join(', '),division,c:d.career,m:d.mode,sem:d.sem,q,previous,reduced,status,result,inactive,academic:String(disp[12]||''),reason:String(disp[13]||''),debt:status==='regularizado'?null:debt,detail:String(disp[14]||''),installments:String(disp[16]||''),materias:status==='regularizado'?'no_figura':morMaterias_(disp[20])};
+  return {contactStatus:contactCol>=0?String(disp[contactCol]||'').trim():null,contactado:contactCol>=0?morNorm_(disp[contactCol])==='contactado':null,id:String(disp[0]).trim(),name:[disp[1],disp[2]].filter(Boolean).join(', '),division,c:d.career,m:d.mode,sem:d.sem,q,previous,reduced,status,result,inactive,academic:String(disp[12]||''),reason:String(disp[13]||''),debt:status==='regularizado'?null:debt,detail:String(disp[14]||''),installments:String(disp[16]||''),materias:status==='regularizado'?'no_figura':morMaterias_(disp[20])};
 }
 function bienestarMorosos(){
   const a=Session.getActiveUser().getEmail(),e=Session.getEffectiveUser().getEmail();
