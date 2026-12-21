@@ -47,11 +47,25 @@ function bienestarMorasEstadosGestion(month) {
   }
   return {ok:true,month:ctx.sheet.getName(),rows:Array.from(map.values())};
 }
-/** Lee la celda que se editará, consultando permisos efectivos. */
+/** Lee las opciones reales de validación de la celda, incluida una lista desde un rango. */
+function beMorGestionOpciones_(cell) {
+  const rule=cell.getDataValidation();
+  if(!rule)return {configured:false,options:[]};
+  const type=rule.getCriteriaType();
+  const args=rule.getCriteriaValues();
+  const criteria=SpreadsheetApp.DataValidationCriteria;
+  let values;
+  if(type===criteria.VALUE_IN_LIST)values=args[0];
+  else if(type===criteria.VALUE_IN_RANGE)values=args[0].getDisplayValues().reduce((out,row)=>out.concat(row),[]);
+  else return {configured:false,options:[]};
+  return {configured:true,options:Array.from(new Set(values.map(v=>String(v==null?'':v)).filter(v=>v!=='')))};
+}
+/** Lee la celda que se editará y su desplegable actual, consultando permisos efectivos. */
 function bienestarMoraEstadoGestion(month,matricula) {
   const ctx=beMorGestionContext_(month),r=beMorGestionUnique_(ctx,matricula);
   const cell=ctx.sheet.getRange(r.row,ctx.stateCol);
-  return {ok:true,id:r.id,state:r.state,writable:!r.formula&&cell.canEdit(),month:ctx.sheet.getName()};
+  const dropdown=beMorGestionOpciones_(cell);
+  return {ok:true,id:r.id,state:r.state,writable:!r.formula&&cell.canEdit(),month:ctx.sheet.getName(),dropdown};
 }
 /** Actualiza una sola celda (Estado de gestión, no Estado académico). */
 function bienestarGuardarMoraEstadoGestion(month,matricula,expected,value) {
@@ -67,11 +81,13 @@ function bienestarGuardarMoraEstadoGestion(month,matricula,expected,value) {
     if(cell.getFormula())throw new Error('La celda contiene una fórmula y no se puede reemplazar desde la app.');
     const current=cell.getDisplayValue();
     if(current!==expected)return {ok:false,conflict:true,state:current,message:'La hoja cambió desde la última lectura. Revisá el estado actual antes de guardar.'};
+    const dropdown=beMorGestionOpciones_(cell);
+    if(!dropdown.configured || (value!==''&&!dropdown.options.includes(value)))return {ok:false,invalidOption:true,state:current,dropdown,message:'Las opciones del Sheet cambiaron. Recargá la ficha y seleccioná una opción vigente.'};
     if(value!==current){
       if(value==='')cell.clearContent();
       else cell.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(value).build());
       SpreadsheetApp.flush();
     }
-    return {ok:true,id:r.id,state:cell.getDisplayValue(),month:ctx.sheet.getName(),writable:true};
+    return {ok:true,id:r.id,state:cell.getDisplayValue(),month:ctx.sheet.getName(),writable:true,dropdown:beMorGestionOpciones_(cell)};
   }finally{lock.releaseLock();}
 }
