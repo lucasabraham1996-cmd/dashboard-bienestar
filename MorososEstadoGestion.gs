@@ -41,15 +41,21 @@ function beMorGestionUnique_(ctx,matricula) {
 /** Lee el estado de gestión de cada matrícula. No realiza escrituras. */
 function bienestarMorasEstadosGestion(month) {
   const ctx=beMorGestionContext_(month),map=new Map();
-  for(const r of beMorGestionRead_(ctx)){
+  const rows=beMorGestionRead_(ctx);
+  // Una sola lectura de metadatos por padrón. El listado sigue disponible si falla el servicio.
+  if(rows.some(r=>r.state)){try{beMorGestionTablas_(ctx);}catch(e){ctx.gestionTables=[];}}
+  for(const r of rows){
     if(map.has(r.id)){map.set(r.id,{id:r.id,state:'',ambiguous:true,writable:false});continue;}
-    map.set(r.id,{id:r.id,state:r.state,ambiguous:false,writable:!r.formula});
+    const palette=r.state?beMorGestionOpcionesTabla_(ctx,r.row).colors||[]:[];
+    const color=palette.find(c=>c.value===r.state)||null;
+    map.set(r.id,{id:r.id,state:r.state,ambiguous:false,writable:!r.formula,color});
   }
   return {ok:true,month:ctx.sheet.getName(),rows:Array.from(map.values())};
 }
 /** Consulta las tablas nativas: sus desplegables no aparecen en Range.getDataValidation(). */
 function beMorGestionTablas_(ctx) {
-  const fields='sheets(properties(sheetId),tables(range,columnProperties(columnIndex,columnName,columnType,dataValidationRule)))';
+  if(Array.isArray(ctx.gestionTables))return ctx.gestionTables;
+  const fields='properties(spreadsheetTheme(themeColors)),sheets(properties(sheetId),tables(range,columnProperties(columnIndex,columnName,columnType,dataValidationRule)))';
   let meta;
   if(typeof Sheets!=='undefined' && Sheets.Spreadsheets) {
     try{meta=Sheets.Spreadsheets.get(ctx.spreadsheetId,{fields,includeGridData:false});}
@@ -67,7 +73,24 @@ function beMorGestionTablas_(ctx) {
   }
   const sheet=(meta.sheets||[]).find(s=>s.properties&&Number(s.properties.sheetId||0)===Number(ctx.sheet.getSheetId()));
   if(!sheet)throw new Error('Sheets API no devolvió la pestaña del padrón.');
-  return sheet.tables||[];
+  ctx.gestionTheme=(meta.properties&&meta.properties.spreadsheetTheme&&meta.properties.spreadsheetTheme.themeColors)||[];
+  ctx.gestionTables=sheet.tables||[];
+  return ctx.gestionTables;
+}
+function beMorGestionHex_(style,theme) {
+  if(!style)return null;
+  if(style.themeColor){const match=(theme||[]).find(t=>t.colorType===style.themeColor);style=match&&match.color||style;}
+  const rgb=style.rgbColor;
+  if(!rgb||typeof rgb!=='object')return null;
+  const values=['red','green','blue'].map(k=>rgb[k]==null?0:Number(rgb[k]));
+  if(values.some(v=>!Number.isFinite(v)||v<0||v>1))return null;
+  return '#'+values.map(v=>Math.round(255*v).toString(16).padStart(2,'0')).join('');
+}
+function beMorGestionColores_(condition,theme) {
+  return (condition.values||[]).map(v=>{
+    const style=v.dropdownStyle||{};
+    return {value:String(v.userEnteredValue??''),background:beMorGestionHex_(style.backgroundColorStyle,theme),foreground:beMorGestionHex_(style.foregroundColorStyle,theme)};
+  }).filter(c=>c.value&&c.background);
 }
 function beMorGestionOpcionesTabla_(ctx,row) {
   const col=ctx.stateCol-1,rowIndex=row-1;
@@ -79,7 +102,7 @@ function beMorGestionOpcionesTabla_(ctx,row) {
     const condition=column.dataValidationRule&&column.dataValidationRule.condition;
     if(!condition||condition.type!=='ONE_OF_LIST')continue;
     const values=(condition.values||[]).map(v=>v.userEnteredValue);
-    return {configured:true,options:Array.from(new Set(values.map(v=>String(v==null?'':v)).filter(v=>v!==''))),source:'table'};
+    return {configured:true,options:Array.from(new Set(values.map(v=>String(v==null?'':v)).filter(v=>v!==''))),colors:beMorGestionColores_(condition,ctx.gestionTheme),source:'table'};
   }
   return {configured:false,options:[]};
 }
