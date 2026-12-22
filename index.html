@@ -1261,6 +1261,26 @@ main .compare-small .mini{min-width:0!important}
 #listCopyDialog .list-copy-footer{justify-content:flex-end;margin-bottom:0}
 #listCopyDialog #listCopyStatus{min-height:16px;margin-top:4px;color:#235e53}
 #listCopyDialog #listCopyCount{font-weight:700;margin-bottom:8px}
+#listCopyDialog .list-copy-batch-panel{padding:10px 12px;margin:10px 0 12px;border:1px solid #bac9d5;border-radius:10px}
+#listCopyDialog #listCopyProgress{margin-top:4px;color:inherit;opacity:.85}
+#listCopyDialog .list-copy-batches{display:flex;flex-wrap:wrap;gap:7px;max-height:125px;overflow:auto;margin:9px 0}
+#listCopyDialog .list-copy-batch{font-variant-numeric:tabular-nums;min-width:75px}
+#listCopyDialog .list-copy-batch.is-selected,#listCopyDialog #listCopyAllRows[aria-pressed="true"]{outline:2px solid #247e78;outline-offset:1px}
+#listCopyDialog .list-copy-batch.is-copied{background:#d7f4e3!important;color:#166534!important;border-color:#76bc92!important}
+#listCopyDialog .list-copy-batch-panel .list-copy-options{margin:7px 0 0}
+#listCopyDialog #listCopyStatus{font-weight:700}
+#listCopyDialog .list-copy-size-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+#listCopyDialog .list-copy-size-row label{font-weight:600;align-items:center}
+#listCopyDialog #listCopySize{max-width:100px;width:100px;min-width:64px;padding:6px 9px;border:1px solid #a9bdc9;border-radius:7px;background:#fff;color:#193344;font:inherit}
+#listCopyDialog .list-copy-numbered-preview{display:flex;align-items:stretch;width:100%;gap:0;border:1px solid #a9bdc9;border-radius:8px;overflow:hidden}
+#listCopyDialog .list-copy-numbered-preview textarea{margin:0;border:0;border-radius:0;height:128px;min-height:128px;max-height:128px;resize:none;box-sizing:border-box;font:12px/18px monospace;white-space:pre;padding:8px;overflow:auto}
+#listCopyDialog #listCopyNumbers{width:5.5em;flex:0 0 5.5em;overflow:hidden;text-align:right;background:#dfe9ef;color:#516b7d;border-right:1px solid #b7c8d4;pointer-events:none;user-select:none;white-space:pre}
+#listCopyDialog #listCopyNumbers[hidden]{display:none!important}
+#listCopyDialog #listCopyPreview{min-width:0;flex:1}
+#listCopyDialog .list-copy-number-option{margin-top:8px;align-items:center}
+
+
+
 </style>
 
 
@@ -2484,54 +2504,142 @@ async function listExport(mod,button){
  }catch(e){alert('No se pudo generar el Excel: '+e.message)}finally{button.disabled=false;button.textContent=old}
 }
 let listCopySnapshot=null;
+let LIST_COPY_BATCH_SIZE=20;
+let listCopyBatch=0,listCopyCopied=new Set(),listCopyPayload=null,listCopyBusy=false;
 function listCopyText(section,selected,header,dedupe,waIndex){
  const oneWA=selected.length===1&&selected[0]===waIndex,lines=[],seen=new Set();let missing=0,repeated=0;
  const clean=v=>String(v??'').replace(/[\t\r\n]+/g,' ').trim();
- if(header&&selected.length)lines.push(selected.map(i=>clean(section.head[i])).join('\t'));
+ const heading=header&&selected.length?selected.map(i=>clean(section.head[i])).join('\t'):null;
  for(const row of section.rows){
   if(!selected.length)break;
   if(oneWA){const v=clean(row[waIndex]);if(!v){missing++;continue}if(dedupe&&seen.has(v)){repeated++;continue}seen.add(v)}
   lines.push(selected.map(i=>clean(row[i])).join('\t'));
  }
- return {text:lines.join('\n'),count:Math.max(0,lines.length-(header&&selected.length?1:0)),missing,repeated};
+ return {text:(heading===null?lines:[heading,...lines]).join('\n'),lines,heading,count:lines.length,missing,repeated};
+}
+function listCopyBatchText(p,batch,numbered=false){
+ const start=batch===-1?0:batch*LIST_COPY_BATCH_SIZE;
+ const end=batch===-1?p.count:Math.min(start+LIST_COPY_BATCH_SIZE,p.count);
+ const rows=p.lines.slice(start,end).map((row,i)=>numbered?(start+i+1)+'\t'+row:row);
+ const head=p.heading===null?null:(numbered?'N°\t'+p.heading:p.heading);
+ return (head===null?rows:[head,...rows]).join('\n');
+}
+function listCopyNumberGutter(p,batch){
+ const start=batch===-1?0:batch*LIST_COPY_BATCH_SIZE;
+ const end=batch===-1?p.count:Math.min(start+LIST_COPY_BATCH_SIZE,p.count);
+ const rows=Array.from({length:Math.max(0,end-start)},(_,i)=>String(start+i+1));
+ return (p.heading===null?rows:['',...rows]).join('\n');
+}
+function listCopySetSize(){
+ const input=$('listCopySize'),status=$('listCopyStatus');
+ let size=Number(input.value);
+ if(!Number.isSafeInteger(size)||size<1||size>100000){input.value=LIST_COPY_BATCH_SIZE;status.textContent='Ingresá un tamaño entre 1 y 100.000 filas.';return}
+ if(size===LIST_COPY_BATCH_SIZE)return;
+ LIST_COPY_BATCH_SIZE=size;listCopyBatch=0;listCopyCopied.clear();listCopyRender();
+ status.textContent='Tamaño actualizado: '+N(size)+' filas por bloque. Se reinició el progreso.';
+}
+function listCopyReset(){
+ listCopyBatch=0;listCopyCopied=new Set();listCopyPayload=null;
+}
+function listCopyRange(p,n){
+ return (n*LIST_COPY_BATCH_SIZE+1)+'–'+Math.min((n+1)*LIST_COPY_BATCH_SIZE,p.count);
+}
+function listCopyRender(){
+ const p=listCopyPayload;if(!p)return;
+ const total=Math.ceil(p.count/LIST_COPY_BATCH_SIZE),wrap=$('listCopyBatches');
+ if(listCopyBatch>=total)listCopyBatch=0;
+ if(listCopyBatch===-1&&!p.count)listCopyBatch=0;
+ wrap.replaceChildren();
+ for(let i=0;i<total;i++){
+  const b=document.createElement('button');
+  b.type='button';b.className='secondary list-copy-batch';
+  b.classList.toggle('is-copied',listCopyCopied.has(i));
+  b.classList.toggle('is-selected',listCopyBatch===i);
+  b.setAttribute('aria-pressed',String(listCopyBatch===i));
+  b.textContent=(listCopyCopied.has(i)?'✓ ':'')+listCopyRange(p,i);
+  b.disabled=listCopyBusy;
+  b.onclick=()=>{listCopyBatch=i;listCopyRender();$('listCopyStatus').textContent=''};
+  wrap.appendChild(b);
+ }
+ const numbered=$('listCopyNumbered').checked,area=$('listCopyPreview'),gutter=$('listCopyNumbers');
+ area.value=p.count?listCopyBatchText(p,listCopyBatch,numbered):'';
+ gutter.value=p.count?listCopyNumberGutter(p,listCopyBatch):'';
+ gutter.hidden=numbered;area.scrollTop=0;gutter.scrollTop=0;
+ $('listCopySize').disabled=listCopyBusy;$('listCopySizeApply').disabled=listCopyBusy;
+ $('listCopyNumbered').disabled=listCopyBusy;
+ $('listCopyHeading').textContent='Copiar por bloques de '+N(LIST_COPY_BATCH_SIZE);
+ $('listCopyApply').textContent=listCopyBatch===-1?'Copiar todos':p.count?'Copiar '+listCopyRange(p,listCopyBatch):'Copiar bloque';
+ $('listCopyApply').disabled=!p.count||listCopyBusy;
+ $('listCopyAllRows').disabled=!p.count||listCopyBusy;
+ $('listCopyReset').disabled=!p.count||listCopyBusy;
+ $('listCopyAllRows').setAttribute('aria-pressed',String(listCopyBatch===-1));
+ $('listCopyProgress').textContent=p.count?listCopyCopied.size+' de '+total+' bloques copiados · '+Math.min(p.count,[...listCopyCopied].reduce((sum,i)=>sum+Math.min(LIST_COPY_BATCH_SIZE,p.count-i*LIST_COPY_BATCH_SIZE),0))+' de '+p.count+' filas':'Sin filas para copiar';
+ $('listCopyBlockLabel').textContent=listCopyBatch===-1?'Vista previa: listado completo':p.count?'Vista previa: filas '+listCopyRange(p,listCopyBatch):'Vista previa';
+}
+async function listCopyApplyBatch(){
+ const p=listCopyPayload,area=$('listCopyPreview'),value=area.value,status=$('listCopyStatus'),batch=listCopyBatch,snapshot=listCopySnapshot;
+ if(!p?.count||listCopyBusy||!value)return;
+ listCopyBusy=true;listCopyRender();
+ let ok=false;
+ try{
+  try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);ok=true}}catch(e){}
+  if(!ok&&listCopySnapshot===snapshot&&listCopyPayload===p){area.focus();area.select();try{ok=document.execCommand('copy')}catch(e){}}
+ }finally{listCopyBusy=false}
+ // Ignore a completed copy if the dialog was closed or options changed mid-copy.
+ if(listCopySnapshot!==snapshot||listCopyPayload!==p){if(listCopyPayload)listCopyRender();return}
+ if(ok){
+  const total=Math.ceil(p.count/LIST_COPY_BATCH_SIZE);
+  if(batch===-1){for(let i=0;i<total;i++)listCopyCopied.add(i)}
+  else listCopyCopied.add(batch);
+  const next=batch===-1?-1:Array.from({length:total},(_,i)=>(batch+i+1)%total).find(i=>!listCopyCopied.has(i));
+  if(next!==undefined&&next!==-1)listCopyBatch=next;
+  listCopyRender();
+  status.textContent=batch===-1?'✓ Listado completo copiado.': '✓ Filas '+listCopyRange(p,batch)+' copiadas.'+(listCopyCopied.size===total?' Todos los bloques están copiados.':' Siguiente bloque listo.');
+ }else{
+  listCopyRender();area.focus();area.select();
+  status.textContent='El navegador bloqueó la copia automática. El texto está seleccionado: usá Ctrl+C. El bloque no se marcó como copiado.';
+ }
 }
 function listCopyDialog(){
  let d=$('listCopyDialog');if(d)return d;
  d=document.createElement('dialog');d.id='listCopyDialog';d.className='glass list-copy-dialog';
- d.innerHTML='<div class="sectionhead"><div><h2>Copiar datos del listado</h2><small id="listCopyContext"></small></div><button type="button" class="secondary" id="listCopyClose" aria-label="Cerrar">✕</button></div><div class="list-copy-choices"><button type="button" class="secondary" id="listCopyOnlyWA">Solo WhatsApp</button><button type="button" class="secondary" id="listCopyAll">Seleccionar todas</button><button type="button" class="secondary" id="listCopyNone">Quitar selección</button></div><div id="listCopyFields" class="list-copy-fields"></div><div class="list-copy-options"><label><input type="checkbox" id="listCopyHeader"> Incluir encabezados</label><label id="listCopyDedupeLabel"><input type="checkbox" id="listCopyDedupe" checked> Omitir WhatsApp repetidos</label></div><small id="listCopyCount" role="status"></small><label for="listCopyPreview">Vista previa (texto que se copiará)</label><textarea id="listCopyPreview" readonly rows="6" spellcheck="false"></textarea><small id="listCopyStatus" role="status"></small><div class="list-copy-footer"><button type="button" class="secondary" id="listCopyCancel">Cancelar</button><button type="button" class="primary" id="listCopyApply">Copiar texto</button></div>';
+ d.innerHTML='<div class="sectionhead"><div><h2>Copiar datos del listado</h2><small id="listCopyContext"></small></div><button type="button" class="secondary" id="listCopyClose" aria-label="Cerrar">✕</button></div><div class="list-copy-choices"><button type="button" class="secondary" id="listCopyOnlyWA">Solo WhatsApp</button><button type="button" class="secondary" id="listCopyAll">Seleccionar todas</button><button type="button" class="secondary" id="listCopyNone">Quitar selección</button></div><div id="listCopyFields" class="list-copy-fields"></div><div class="list-copy-options"><label><input type="checkbox" id="listCopyHeader"> Incluir encabezados</label><label id="listCopyDedupeLabel"><input type="checkbox" id="listCopyDedupe" checked> Omitir WhatsApp repetidos</label></div><small id="listCopyCount" role="status"></small><div class="list-copy-batch-panel"><strong id="listCopyHeading">Copiar por bloques de 20</strong><div class="list-copy-size-row"><label for="listCopySize">Filas por bloque</label><input type="number" id="listCopySize" min="1" max="100000" step="1" value="20" inputmode="numeric"><button type="button" class="secondary" id="listCopySizeApply">Aplicar</button></div><small id="listCopyProgress" aria-live="polite"></small><div id="listCopyBatches" class="list-copy-batches" aria-label="Bloques de filas"></div><div class="list-copy-options"><button type="button" class="secondary" id="listCopyAllRows" aria-pressed="false">Ver listado completo</button><button type="button" class="secondary" id="listCopyReset">Reiniciar bloques</button></div></div><label for="listCopyPreview" id="listCopyBlockLabel">Vista previa</label><div class="list-copy-numbered-preview"><textarea id="listCopyNumbers" readonly rows="6" tabindex="-1" aria-hidden="true" wrap="off"></textarea><textarea id="listCopyPreview" readonly rows="6" spellcheck="false" wrap="off"></textarea></div><label class="list-copy-number-option"><input type="checkbox" id="listCopyNumbered"> Incluir numeración al copiar</label><small id="listCopyStatus" role="status"></small><div class="list-copy-footer"><button type="button" class="secondary" id="listCopyCancel">Cerrar</button><button type="button" class="primary" id="listCopyApply">Copiar bloque</button></div>';
  document.body.appendChild(d);
  const close=()=>d.close();
  $('listCopyClose').onclick=$('listCopyCancel').onclick=close;
- d.addEventListener('close',()=>{listCopySnapshot=null;$('listCopyPreview').value='';$('listCopyFields').replaceChildren();$('listCopyContext').textContent='';$('listCopyStatus').textContent='';$('listCopyCount').textContent=''});
+ d.addEventListener('close',()=>{listCopySnapshot=null;listCopyReset();$('listCopyPreview').value='';$('listCopyNumbers').value='';$('listCopyFields').replaceChildren();$('listCopyBatches').replaceChildren();$('listCopyContext').textContent='';$('listCopyStatus').textContent='';$('listCopyCount').textContent='';$('listCopyProgress').textContent=''});
  $('listCopyFields').addEventListener('change',listCopyPreview);
  $('listCopyHeader').onchange=$('listCopyDedupe').onchange=listCopyPreview;
  function mark(fn){d.querySelectorAll('[data-copy-col]').forEach(c=>c.checked=fn(+c.dataset.copyCol));listCopyPreview()}
  $('listCopyOnlyWA').onclick=()=>{ $('listCopyHeader').checked=false;mark(i=>i===listCopySnapshot?.waIndex) };
  $('listCopyAll').onclick=()=>mark(()=>true);$('listCopyNone').onclick=()=>mark(()=>false);
- $('listCopyApply').onclick=async()=>{
-  const area=$('listCopyPreview'),value=area.value,status=$('listCopyStatus');if(!value)return;
-  let ok=false;try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);ok=true}}catch(e){}
-  if(!ok){area.focus();area.select();try{ok=document.execCommand('copy')}catch(e){}}
-  status.textContent=ok?'Texto copiado. Ya podés pegarlo donde lo necesites.':'El navegador bloqueó la copia automática. El texto está seleccionado: usá Ctrl+C.';
- };
+ $('listCopySizeApply').onclick=listCopySetSize;
+ $('listCopySize').onchange=listCopySetSize;
+ $('listCopySize').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();listCopySetSize()}});
+ $('listCopyPreview').addEventListener('scroll',()=>{$('listCopyNumbers').scrollTop=$('listCopyPreview').scrollTop});
+ $('listCopyNumbered').onchange=()=>{listCopyCopied.clear();listCopyRender();$('listCopyStatus').textContent='Formato de copia actualizado; se reinició el progreso.'};
+ $('listCopyAllRows').onclick=()=>{listCopyBatch=-1;listCopyRender();$('listCopyStatus').textContent=''};
+ $('listCopyReset').onclick=()=>{listCopyBatch=0;listCopyCopied.clear();listCopyRender();$('listCopyStatus').textContent='Bloques reiniciados.'};
+ $('listCopyApply').onclick=listCopyApplyBatch;
  return d;
 }
 function listCopyPreview(){
  const s=listCopySnapshot;if(!s)return;
  const selected=[...$('listCopyFields').querySelectorAll('input:checked')].map(c=>+c.dataset.copyCol).sort((a,b)=>a-b),oneWA=selected.length===1&&selected[0]===s.waIndex;
  $('listCopyDedupeLabel').hidden=!oneWA;$('listCopyDedupe').disabled=!oneWA;
+ listCopyReset();
  const p=listCopyText(s.section,selected,$('listCopyHeader').checked,$('listCopyDedupe').checked,s.waIndex);
- $('listCopyPreview').value=p.text;
- $('listCopyApply').disabled=!p.count||!selected.length;
+ listCopyPayload=p;
  $('listCopyCount').textContent=N(p.count)+' filas para copiar de '+N(s.section.rows.length)+' registros filtrados'+(p.missing?' · '+N(p.missing)+' sin WhatsApp utilizable':'')+(p.repeated?' · '+N(p.repeated)+' repetidos omitidos':'');
  $('listCopyStatus').textContent='';
+ listCopyRender();
 }
 async function listCopyOpen(mod,button){
  const old=button.textContent;button.disabled=true;button.textContent='Preparando datos…';
  try{
   const s=await listEnrich(await listSnapshot(mod)),d=listCopyDialog();listCopySnapshot=s;
   $('listCopyContext').textContent=s.title+' · '+s.view+' · '+N(s.section.rows.length)+' registros (todas las páginas, en el orden actual).'+(s.warnings.length?' '+s.warnings.join(' '):'');
-  $('listCopyHeader').checked=false;$('listCopyDedupe').checked=true;
+  $('listCopyHeader').checked=false;$('listCopyDedupe').checked=true;$('listCopySize').value=LIST_COPY_BATCH_SIZE;$('listCopyNumbered').checked=false;
   $('listCopyFields').innerHTML=s.section.head.map((h,i)=>'<label><input type="checkbox" data-copy-col="'+i+'" '+(i===s.waIndex?'checked':'')+'> <span>'+esc(h)+'</span></label>').join('');
   listCopyPreview();if(!d.open)d.showModal();
  }catch(e){alert('No se pudo preparar el listado: '+e.message)}finally{button.disabled=false;button.textContent=old}
