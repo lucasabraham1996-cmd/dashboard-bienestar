@@ -1,0 +1,6 @@
+# Firebase migration - local deployment settings and generated assets
+/firebase/config.json
+/firebase/public/
+/.firebase/
+/firebase-debug*.log
+/node_modules/

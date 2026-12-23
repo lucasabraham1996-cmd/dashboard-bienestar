@@ -1,0 +1,7 @@
+{
+  "projectId": "bienestar-cervantes",
+  "deploymentId": "PEGAR_ID_DE_IMPLANTACION_API_DE_LA_COPIA",
+  "scopes": [
+    "PEGAR_TODOS_LOS_ALCANCES_OAUTH_DEL_PROYECTO_APPS_SCRIPT"
+  ]
+}

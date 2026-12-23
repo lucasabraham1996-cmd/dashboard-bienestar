@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { createRunner, runScript, METHODS } from './bridge.mjs';
+const calls = [];
+const runner = createRunner(async (name,args) => { calls.push({name,args}); if(name==='bienestarMorosos') throw new Error('demo'); return {ok:true}; }, ['getDashboard','bienestarMorosos','malicioso']);
+assert.equal(typeof runner.getDashboard,'function');
+assert.equal(typeof runner.bienestarRecupero,'undefined');
+assert.equal(typeof runner.malicioso,'undefined');
+assert.ok(METHODS.includes('bienestarGuardarMoraObservacion'));
+const result = await new Promise((resolve,reject)=>runner.withSuccessHandler(resolve).withFailureHandler(reject).getDashboard());
+assert.deepEqual(result,{ok:true});
+await new Promise(resolve=>runner.withSuccessHandler(()=>assert.fail('expected failure')).withFailureHandler(err=>{assert.equal(err.message,'demo');resolve();}).bienestarMorosos());
+assert.equal(calls.length,2);
+const fake = async (url,opt)=>{assert.equal(url,'https://script.googleapis.com/v1/scripts/test-deployment:run');assert.equal(opt.headers.Authorization,'Bearer example');assert.deepEqual(JSON.parse(opt.body),{function:'bienestarFirebaseRPC',parameters:['getDashboard',[]],devMode:false});return {ok:true,status:200,json:async()=>({done:true,response:{result:42}})};};
+assert.equal(await runScript('test-deployment','example','bienestarFirebaseRPC',['getDashboard',[]],fake),42);
+await assert.rejects(runScript('test-deployment','example','getDashboard',[],async()=>({ok:false,status:401,json:async()=>({error:{message:'expired'}})})),e=>e.status===401);
+await assert.rejects(runScript('test-deployment','example','getDashboard',[],async()=>({ok:true,status:200,json:async()=>({done:true,error:{details:[{errorMessage:'No autorizado'}]}})})),/No autorizado/);
+console.log('OK: compatibilidad, lista permitida, errores y transporte de API.');
