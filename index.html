@@ -1334,11 +1334,26 @@ main .compare-small .mini{min-width:0!important}
 'use strict';
 const C=['Recursos Humanos','Analista de Sistemas','Higiene y Seguridad','Administración de Empresas','Marketing','Desarrollo Web','Gestión Inmobiliaria','Ciencia de Datos e IA','Logística','Comercialización','Otros / Revisar'],M=['Presencial','Semipresencial','Distancia','Sin modalidad'],R=['Económico','Académico','Tiempo / Trabajo','Personal / Salud','Distancia','Sin información / Sin respuesta','Otros motivos','Sin datos'],COL=['#b58bbc','#00aad5','#fbc514','#849b38','#ff680c','#aa9581','#bc2630','#3658a3','#7a4bc2','#f29e46','#899ca8'],MC=['#20576b','#6a9fb2','#a9ccd7','#9aa9b4'];
 const $=x=>document.getElementById(x),N=x=>Number(x).toLocaleString('es-AR'),P=x=>x==null?'—':(100*x).toLocaleString('es-AR',{minimumFractionDigits:1,maximumFractionDigits:2})+'%',esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),S=x=>+x===0?'Sin semestre':x+'º semestre',tone=(c,m)=>c+[ 'ff','aa','66','44'][m??0],mn=x=>new Date(x+'-02T12:00:00').toLocaleDateString('es-AR',{month:'short',year:'numeric'});
-let data=null,allMonths=[],rows=[],busy=false,monthRestore=null;
+let data=null,allMonths=[],rows=[],busy=false,monthRestore=null,retRequestId=0;
+const RET_TIMEOUT_MS=120000;
 const dims=['career','mode','sem'],labels=[C,M,null],sum=(a,i)=>a.reduce((s,r)=>s+(+r[i]||0),0);
 function options(id,arr,def){let el=$(id),old=el.value;el.innerHTML=arr.map(([v,t])=>'<option value="'+esc(v)+'">'+esc(t)+'</option>').join('');el.value=arr.some(r=>String(r[0])===old)?old:String(def)}
-function load(background=false){if(busy)return;busy=true;dbConnection('ret','loading');if(!window.google?.script?.run){fail('Abrí la aplicación desde la URL /exec de Apps Script para consultar datos.');return}google.script.run.withSuccessHandler(d=>{if(background===true&&!refreshSafe('ret')){busy=false;refreshDeferred('ret');return}accept(d)}).withFailureHandler(fail).getDashboard()}
-function fail(e){busy=false;$('error').textContent=e?.message||String(e);dbConnection('ret','error',e?.message||String(e))}
+function load(background=false){
+  if(busy)return;
+  const requestId=++retRequestId;
+  busy=true;refreshAttempt.ret=Date.now();$('error').textContent='';
+  dbConnection('ret','loading','Consultando Retención en Apps Script (hasta 120 segundos).');
+  try{
+    if(!window.google?.script?.run){fail('Abrí la aplicación desde la URL /exec de Apps Script para consultar datos.');return}
+    if(typeof google.script.run.getDashboard!=='function'){fail('La función getDashboard() no está disponible en esta implementación de Apps Script.');return}
+    google.script.run.withSuccessHandler(d=>{
+      if(requestId!==retRequestId)return;
+      if(background===true&&!refreshSafe('ret')){busy=false;refreshDeferred('ret');return}
+      accept(d);
+    }).withFailureHandler(e=>{if(requestId===retRequestId)fail(e)}).getDashboard();
+  }catch(e){if(requestId===retRequestId)fail(e)}
+}
+function fail(e){busy=false;refreshLast.ret=0;refreshAttempt.ret=Date.now();const message=e?.message||String(e);$('error').textContent=message+(data?' Se conserva la última lectura, sin actualizar.':'');dbConnection('ret','error',message)}
 function accept(d){busy=false;if(!d||!Array.isArray(d.roster)||!Array.isArray(d.cases)){fail('Formato de datos inesperado');return}data=d;refreshMark('ret');$('error').textContent='';allMonths=[...new Set(d.cases.map(r=>r[0]).filter(x=>/^20\d\d-\d\d$/.test(x)))].sort();if(!allMonths.length)allMonths=['2026-08','2026-12'];let months=allMonths.map(v=>[v,mn(v)]);options('from',months,allMonths.includes('2026-08')?'2026-08':allMonths[0]);options('to',months,allMonths.at(-1));options('career',[['all','Todas'],...C.map((v,i)=>[i,v])],'all');options('mode',[['all','Todas'],...M.map((v,i)=>[i,v])],'all');let ss=[...new Set([...d.roster.map(r=>+r[2]),...d.cases.map(r=>+r[3])])].sort((a,b)=>a-b);options('sem',[['all','Todos'],...ss.map(v=>[v,S(v)])],'all');options('reason',[['all','Todos'],...R.map((v,i)=>[i,v])],'all');if(bgKeepFilters){for(const [k,v] of Object.entries(bgKeepFilters))if([...$(k).options].some(o=>o.value===v))$(k).value=v;bgKeepFilters=null}dbConnection('ret','ok');render()}
 function current(){let f=$('from').value,t=$('to').value,sel=dims.map(id=>$(id).value),reason=$('reason').value,match=(r,o)=>sel.every((v,i)=>v==='all'||+v===+r[i+o]),inBase=f>='2026-08'&&t<='2027-02'&&f<=t;let base=data.roster.filter(r=>match(r,0)),cases=data.cases.filter(r=>r[0]>=f&&r[0]<=t&&match(r,1)&&(reason==='all'||+reason===+r[5]));return{base,cases,loss:cases.filter(r=>+r[4]===0),inBase}}
 function bar(id,items){let max=Math.max(1,...items.map(r=>r.n));$(id).innerHTML=items.length?items.map(r=>'<button class="bar career-hover '+(r.active?'active':'')+'" data-watermark="'+esc(r.label)+'" style="--accent:'+r.color+'" data-pick="'+r.key+'" data-value="'+esc(r.v)+'" aria-pressed="'+!!r.active+'"><span>'+esc(r.label)+'</span><span class="track"><span class="fill" style="display:block;background:'+r.color+';width:'+100*r.n/max+'%"></span></span><strong>'+N(r.n)+'</strong></button>').join(''):'<div class="empty">Sin datos</div>'}
@@ -1578,7 +1593,11 @@ function dbConnection(key,state,reason=''){
   el.querySelector('.db-time').textContent=time?'Última lectura '+time:state==='error'?'Sin lectura válida':'Google Sheets';
   el.title=reason||label;local.title=reason||label;
   local.textContent=label+(time?' · '+time:'')+(state==='error'&&time?' · datos anteriores':'');
-  if(state==='loading'&&key!=='seg')dbTimers[key]=setTimeout(()=>{dbConnection(key,'error','No hubo respuesta de Apps Script en 30 segundos. Los datos anteriores no se consideran actualizados.')},30000);
+  if(key==='ret'&&state==='error'){busy=false;refreshLast.ret=0;refreshAttempt.ret=Date.now()}
+  if(state==='loading'&&key==='ret'){
+    const requestId=retRequestId;
+    dbTimers.ret=setTimeout(()=>{if(requestId!==retRequestId||!busy)return;fail('Retención no recibió respuesta de Apps Script en 120 segundos. Podés reintentar con Actualizar.')},RET_TIMEOUT_MS);
+  }else if(state==='loading'&&key!=='seg')dbTimers[key]=setTimeout(()=>{dbConnection(key,'error','No hubo respuesta de Apps Script en 30 segundos. Los datos anteriores no se consideran actualizados.')},30000);
 }
 window.addEventListener('offline',()=>{homeDbState('special','error','Sin conexión a Internet');homeDbState('weekly','error','Sin conexión a Internet');dbConnection('ret','error','El navegador no tiene conexión a Internet.');dbConnection('ing','error','El navegador no tiene conexión a Internet.');dbConnection('mor','error','El navegador no tiene conexión a Internet.');dbConnection('seg','error','El navegador no tiene conexión a Internet.')});
 window.addEventListener('online',()=>{for(const key of refreshKeys){refreshLast[key]=0;refreshAttempt[key]=0}refreshTick()});
