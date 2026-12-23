@@ -1,0 +1,9 @@
+{
+  "projectId": "bienestar-cervantes",
+  "deploymentId": "AKfycbyO2Ou39kX7Y9CDPUm5Y7rpNupY5JAdMqYNU_-HurRWLTS9SU9syZu9EEVQST2TTxon",
+  "scopes": [
+    "https://www.googleapis.com/auth/script.external_request",
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/userinfo.email"
+  ]
+}

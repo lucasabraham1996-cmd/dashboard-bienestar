@@ -2,7 +2,7 @@
  
 ## Estado de esta rama
 
-Preparación independiente. No se modifica `main`, ni la implementación actual de Apps Script, ni Google Sheets, ni los disparadores existentes. No se activó Blaze ni se desplegó. El HTML original se usa para construir Hosting; sus scripts se ejecutan recién después de autenticación y autorización. Los datos no se guardan en Firebase ni en el repositorio.
+Preparación independiente. No se modifica `main`, ni la implementación actual de Apps Script, ni Google Sheets, ni los disparadores existentes. No se activó Blaze ni se desplegó Hosting. La copia privada del servidor ya está vinculada al proyecto y cuenta con un ejecutable API configurado por el propietario. El HTML original se usa para construir Hosting; sus scripts se ejecutan recién después de autenticación y autorización. Los datos no se guardan en Firebase ni en el repositorio.
 
 ## Arquitectura elegida
 
@@ -48,11 +48,9 @@ Desde la rama de migración, con Node.js y Firebase CLI oficiales:
 ```powershell
 git clone -b firebase-migration https://github.com/lucasabraham1996-cmd/dashboard-bienestar.git
 cd dashboard-bienestar
-Copy-Item firebase/config.example.json firebase/config.json
-notepad firebase/config.json
 ```
 
-Editar `firebase/config.json`: mantener projectId; colocar el ID de la implementación **API de la copia** y todos los scopes que figuran en Apps Script. No introducir claves privadas, secretos OAuth, credenciales o padrones. Este archivo local no se versiona; el build genera solamente configuración cliente (ID de implementación y URLs de alcances OAuth, información no secreta). La configuración Web de Firebase se obtiene del endpoint reservado del Hosting.
+La configuración cliente del piloto (`firebase/config.pilot.json`) ya contiene el ID de la implementación API de la copia y los tres alcances OAuth informados. Estos valores son públicos por diseño en la interfaz y no son credenciales. No introducir claves privadas, secretos OAuth, credenciales o padrones. Para utilizar otro ejecutable, crear `firebase/config.json` local; no se versiona. La configuración Web de Firebase se obtiene del endpoint reservado del Hosting.
 
 ```powershell
 node firebase/bridge.test.mjs

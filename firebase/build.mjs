@@ -4,7 +4,12 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = path.join(root, 'firebase');
 const out = path.join(dir, 'public');
-const config = JSON.parse(await fs.readFile(path.join(dir, 'config.json'), 'utf8'));
+// El ID de implementación y los scopes se envían al navegador: no son credenciales.
+// Una configuración local permite utilizar una copia distinta para pruebas, sin versionar secretos.
+let rawConfig;
+try { rawConfig = await fs.readFile(path.join(dir, 'config.json'), 'utf8'); }
+catch (error) { if (error.code !== 'ENOENT') throw error; rawConfig = await fs.readFile(path.join(dir, 'config.pilot.json'), 'utf8'); }
+const config = JSON.parse(rawConfig);
 if (config.projectId !== 'bienestar-cervantes' || !/^[A-Za-z0-9_-]{20,}$/.test(config.deploymentId) ||
     !Array.isArray(config.scopes) || !config.scopes.length ||
     !config.scopes.every(scope=>/^https:\/\/www\.googleapis\.com\/auth\/[A-Za-z0-9._/-]+$/.test(scope))) {
